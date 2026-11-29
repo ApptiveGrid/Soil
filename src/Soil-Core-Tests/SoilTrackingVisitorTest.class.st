@@ -438,6 +438,37 @@ SoilTrackingVisitorTest >> testARecordBeyondTheEndOfTheFileNamesItsObject [
 ]
 
 { #category : #tests }
+SoilTrackingVisitorTest >> testARecordWithAnIndexThatIsNotThereIsNamedOnceAndTheWalkGoesOn [
+	"a head with the ids of indexes that do not exist, an empty one among them: opening
+	the empty one built the path 'indexes/.index', and what the walk met there ended the
+	check of 689b5eaa after seconds. The payload is there, so the record is not
+	named as empty and is followed - each id is named once, however often it is told"
+	| segment id position visitor tracker counter |
+	self commitSampleGraph.
+	segment := soil objectRepository segmentAt: 1.
+	id := SoilObjectId segment: 1 index: segment lastObjectIndex.
+	"version 1, no previous version, no descriptions, no references, three index ids:
+	the empty one, and 'abc' twice; a payload of one byte"
+	position := (segment instVarNamed: #objectFile) 
+		appendBytes: #[ 1 0 0 0 3 0 3 97 98 99 3 97 98 99 1 0 ].
+	(segment instVarNamed: #indexFile) at: id index putPosition: position.
+	visitor := SoilTrackingVisitor new.
+	tracker := visitor addTracker: SoilDatabaseConsistencyTracker new.
+	counter := visitor addTracker: SoilTestCountingTracker new.
+	visitor track: soil.
+	self assert: tracker findings size equals: 2.
+	self assert: (tracker findings allSatisfy: [ :each | each class = SoilMissingIndex ]).
+	self assert: (tracker findings collect: [ :each | each indexId ]) asSet equals: #( '' 'abc' ) asSet.
+	self assert: (tracker findings allSatisfy: [ :each | each segment = 1 ]).
+	self assert: tracker findings first kind equals: #missingIndex.
+	self assert: tracker findings first repairActions isEmpty.
+	self assert: (tracker findings first asDictionary at: #reason) isString.
+	self
+		assert: (counter clusters select: [ :each | each segment = 1 ]) asSet size
+		equals: segment lastObjectIndex
+]
+
+{ #category : #tests }
 SoilTrackingVisitorTest >> testARecordWithoutAnObjectCannotBeMaterialized [
 	"what the finding below is about: the record reads, the object it should hold does not"
 	| segment id position tx |
@@ -815,6 +846,36 @@ SoilTrackingVisitorTest >> testAnIndexWhoseSizeHasDriftedIsNamed [
 	self assert: finding counted equals: 2.
 	self assert: finding isRepairable.
 	self assert: index headerPage size equals: 5
+]
+
+{ #category : #tests }
+SoilTrackingVisitorTest >> testARecordWithoutAnObjectWithGarbageIndexIdsIsNamedAndNotFollowed [
+	"the head of a record written over: it reads with an empty payload and with the ids
+	of indexes that are bytes of another record - a pound sign padded with blanks and an
+	empty id. Following them ended the check of 689b5eaa after seconds with
+	SoilIndexNotFound. The record is named as the empty one it is, and what its head
+	says is left alone: no finding about the indexes it seems to name"
+	| segment id position visitor tracker counter finding |
+	self commitSampleGraph.
+	segment := soil objectRepository segmentAt: 1.
+	id := SoilObjectId segment: 1 index: segment lastObjectIndex.
+	"version 2, no previous version, no descriptions, no references, two index ids -
+	eight bytes, 163 and seven blanks, and none - and an empty payload"
+	position := (segment instVarNamed: #objectFile) 
+		appendBytes: #[ 2 0 0 0 2 8 163 32 32 32 32 32 32 32 0 0 ].
+	(segment instVarNamed: #indexFile) at: id index putPosition: position.
+	visitor := SoilTrackingVisitor new.
+	tracker := visitor addTracker: SoilDatabaseConsistencyTracker new.
+	counter := visitor addTracker: SoilTestCountingTracker new.
+	visitor track: soil.
+	self assert: tracker findings size equals: 1.
+	finding := tracker findings first.
+	self assert: finding class equals: SoilEmptyRecord.
+	self assert: finding objectId equals: id.
+	self assert: finding version equals: 2.
+	self
+		assert: (counter clusters select: [ :each | each segment = 1 ]) asSet size
+		equals: segment lastObjectIndex
 ]
 
 { #category : #tests }
