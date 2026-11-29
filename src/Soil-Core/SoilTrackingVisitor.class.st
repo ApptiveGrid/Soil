@@ -55,10 +55,21 @@ SoilTrackingVisitor >> processIndexId: indexId segment: aSoilObjectSegment [
 	An index the walk opened is let go of once it has been read. The index manager keeps
 	every index it is asked for open, file and all, and 62398e23 has 3319 of them against
 	the 1024 files the scheduler may hold open: the check ended on the next index it
-	opened. One that was open before stays open - it is not the walk's"
+	opened. One that was open before stays open - it is not the walk's.
+
+An index that cannot be opened is shown to the trackers and left alone"
 	| index previousIndex previousSegment wasOpen |
 	wasOpen := aSoilObjectSegment indexManager indexes includesKey: indexId.
-	index := aSoilObjectSegment indexAt: indexId.
+	index := [ aSoilObjectSegment indexAt: indexId ]
+		on: Error
+		do: [ :error |
+			"an index that is not there, or that no id leads to: the record that names it
+			has been written over, or the file is gone. Named, not the end of the walk -
+			one such id ended a check of a database after seconds, and everything behind
+			it went unchecked"
+			trackers do: [ :each |
+				each trackMissingIndex: indexId segment: aSoilObjectSegment error: error in: self ].
+			^ nil ].
 	[ trackers do: [ :each | each trackIndex: index segment: aSoilObjectSegment in: self ].
 	previousIndex := currentIndex.
 	previousSegment := currentSegment.
@@ -146,7 +157,13 @@ SoilTrackingVisitor >> visitMetaSegment: aSoilMetaSegment [
 
 { #category : #visiting }
 SoilTrackingVisitor >> visitPersistentClusterVersion: aSoilPersistentClusterVersion [ 
+	"the head of a record a tracker has named as damaged is not followed, neither what it
+	refers to nor the indexes it names: they are the garbage a record written over leaves
+	behind, and the walk would end - or name them all over again - on each of them"
 	trackers do: [ :each | each trackCluster: aSoilPersistentClusterVersion in: self ].
+	(trackers anySatisfy: [ :each | 
+		each hasUnreliableHeadOf: aSoilPersistentClusterVersion in: self ]) ifTrue: [ 
+		^ aSoilPersistentClusterVersion ].
 	^ super visitPersistentClusterVersion: aSoilPersistentClusterVersion 
 ]
 

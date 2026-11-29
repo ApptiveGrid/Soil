@@ -8,6 +8,7 @@ Class {
 		'absentDescriptions',
 		'lastIndexes',
 		'missingDescriptions',
+		'missingIndexes',
 		'presentDescriptions'
 	],
 	#category : #'Soil-Core-Visitor'
@@ -194,12 +195,31 @@ SoilDatabaseConsistencyTracker >> hasDescription: aVersionedId in: aVisitor [
 				^ true ]
 ]
 
+{ #category : #testing }
+SoilDatabaseConsistencyTracker >> hasUnreliableHeadOf: aSoilPersistentClusterVersion in: aVisitor [
+	"a record that holds no object is named as it is (SoilEmptyRecord), and what its head
+	says is not believed: the head of a record written over reads with an empty payload
+	and the ids of indexes that are bytes of another record - an empty id and a pound
+	sign padded with blanks were two of them in 689b5eaa, and opening them ended the
+	check"
+	^ self holdsNoObject: aSoilPersistentClusterVersion
+]
+
+{ #category : #testing }
+SoilDatabaseConsistencyTracker >> holdsNoObject: aSoilPersistentClusterVersion [
+	"the payload is read with the head; none that is there is SoilEmptyRecord"
+	^ aSoilPersistentClusterVersion bytes 
+		ifNil: [ false ] 
+		ifNotNil: [ :bytes | bytes isEmpty ]
+]
+
 { #category : #initialization }
 SoilDatabaseConsistencyTracker >> initialize [ 
 	super initialize.
 	lastIndexes := Dictionary new.
 	absentDescriptions := Set new.
 	missingDescriptions := Set new.
+	missingIndexes := Set new.
 	presentDescriptions := Set new
 ]
 
@@ -265,8 +285,8 @@ SoilDatabaseConsistencyTracker >> trackCluster: aSoilPersistentClusterVersion in
 	(SoilEmptyRecord). It passes everything else here: six zero bytes read as a record of
 	version 0 with nothing in it"
 	self check: aSoilPersistentClusterVersion objectId using: [ | later |
-		aSoilPersistentClusterVersion bytes ifNotNil: [ :bytes |
-			bytes ifEmpty: [ self report: (SoilEmptyRecord of: aSoilPersistentClusterVersion) ] ].
+		(self holdsNoObject: aSoilPersistentClusterVersion) ifTrue: [ 
+			self report: (SoilEmptyRecord of: aSoilPersistentClusterVersion) ].
 		self
 			versionsOf: aSoilPersistentClusterVersion
 			in: aVisitor 
@@ -317,6 +337,18 @@ SoilDatabaseConsistencyTracker >> trackIndex: anIndex segment: aSoilObjectSegmen
 	self 
 		check: anIndex 
 		using: [ self checkSizeOf: anIndex segment: aSoilObjectSegment ]
+]
+
+{ #category : #tracking }
+SoilDatabaseConsistencyTracker >> trackMissingIndex: anIndexId segment: aSoilObjectSegment error: anError in: aVisitor [
+	"named once for each index: a record written over names ids of no index at all, and
+	the same garbage can be named by many"
+	(missingIndexes includes: aSoilObjectSegment id -> anIndexId) ifTrue: [ ^ self ].
+	missingIndexes add: aSoilObjectSegment id -> anIndexId.
+	self report: (SoilMissingIndex 
+		segment: aSoilObjectSegment id 
+		indexId: anIndexId 
+		reason: anError messageText asString)
 ]
 
 { #category : #tracking }

@@ -18,6 +18,16 @@ SoilTracker >> hasBrokenChainIn: anIndex segment: aSoilObjectSegment [
 ]
 
 { #category : #testing }
+SoilTracker >> hasUnreliableHeadOf: aSoilPersistentClusterVersion in: aVisitor [
+	"whether the head of the record, what it refers to and the indexes it names, cannot
+	be believed - a record another one was written over has a head of bytes that only
+	read as one. The visitor asks after #trackCluster:in: and follows neither the
+	references nor the indexes of such a record: what is told about it is that it is
+	damaged, not what its garbage points at"
+	^ false
+]
+
+{ #category : #testing }
 SoilTracker >> needsTransaction [
 	^ false
 ]
@@ -35,6 +45,12 @@ SoilTracker >> trackCluster: aSoilPersistentClusterVersion in: aVisitor [
 { #category : #tracking }
 SoilTracker >> trackIndex: anIndex segment: aSoilObjectSegment in: aVisitor [
 	"an index does not know its segment; the visitor passes it along"
+]
+
+{ #category : #tracking }
+SoilTracker >> trackMissingIndex: anIndexId segment: aSoilObjectSegment error: anError in: aVisitor [
+	"an index a record names that cannot be opened, the error that says why. The walk
+	goes on without it"
 ]
 
 { #category : #tracking }
