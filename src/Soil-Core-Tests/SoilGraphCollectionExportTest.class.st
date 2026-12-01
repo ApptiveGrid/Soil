@@ -141,9 +141,58 @@ SoilGraphCollectionExportTest >> tearDown [
 ]
 
 { #category : #tests }
+SoilGraphCollectionExportTest >> testAClassThisImageDoesNotKnowThatIsNoCollectionDoesNotStopTheImport [
+	"next to a collection that is known, an object of a class that is not here runs through, and the derived
+	indexes of the collection are built"
+	| tx thingId exportTx bytes importTx importer tx2 copy |
+	unknownClass := (Object << #SoilTestUnknownThing
+		layout: FixedLayout;
+		slots: {};
+		package: 'Soil-Core-Tests-Index') install.
+	tx := soil newTransaction.
+	tx root: self newSourceCollection.
+	self rows do: [ :each | tx root add: (self person: each) ].
+	"the object id is set when the transaction commits"
+	thingId := tx makeRoot: unknownClass new.
+	tx commit.
+	exportTx := soil newTransaction.
+	bytes := ByteArray streamContents: [ :stream |
+		(SoilGraphExporter new
+			transaction: exportTx;
+			addObject: exportTx root;
+			addObjectId: thingId;
+			yourself)
+				stream: stream;
+				export ].
+	exportTx abort.
+	soil close.
+	soil := Soil path: self path.
+	unknownClass removeFromSystem.
+
+	targetSoil := Soil createOnPath: self targetPath.
+	tx := targetSoil newTransaction.
+	tx root: SoilPersistentDictionary new.
+	tx commit.
+	importTx := targetSoil newTransaction.
+	importer := SoilGraphImporter new
+		transaction: importTx;
+		stream: bytes readStream;
+		yourself.
+	importer import.
+	"the object of the class that is not here cannot be read, only the collection is asked for"
+	importTx root at: #copy put: (importTx objectWithId: importer importedOids first).
+	importTx commit.
+	tx2 := targetSoil newTransaction.
+	copy := tx2 root at: #copy.
+	self assert: (self idsOf: ((copy indexFor: #lastName) find: 'Doe')) equals: #( 'p01' 'p02' 'p05' ).
+	self assert: ((copy indexFor: #firstName) query count) equals: 5.
+	tx2 abort
+]
+
+{ #category : #tests }
 SoilGraphCollectionExportTest >> testAClassThisImageDoesNotKnowWithDerivedIndexesIsSaidNotLeftEmpty [
 	"the collection of a class that is not here cannot be told from another object, and its derived indexes
-	would stay empty. The import names the classes it does not know instead"
+	would stay empty. The import says how many it could not build instead"
 	| bytes message |
 	unknownClass := (SoilIndexedCollection << #SoilTestUnknownCollection
 		layout: FixedLayout;
@@ -160,7 +209,8 @@ SoilGraphCollectionExportTest >> testAClassThisImageDoesNotKnowWithDerivedIndexe
 		on: SoilUnsupportedError
 		do: [ :error | error messageText ].
 	self assert: message notNil.
-	self assert: (message includesSubstring: 'SoilTestUnknownCollection')
+	self assert: (message includesSubstring: 'the export holds 2 derived indexes').
+	self assert: (message includesSubstring: 'only 0 of them')
 ]
 
 { #category : #tests }

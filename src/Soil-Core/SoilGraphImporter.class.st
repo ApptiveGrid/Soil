@@ -10,9 +10,6 @@ Class {
 		'replacements',
 		'legacyOids',
 		'importedCollections',
-		'collectionBehaviors',
-		'behaviorNames',
-		'unknownBehaviorNames',
 		'derivedIndexesImported',
 		'addedBehaviorNames',
 		'acceptsExportsFromOlderVersions'
@@ -195,40 +192,29 @@ SoilGraphImporter >> initialize [
 	replacements := Dictionary new.
 	addedBehaviorNames := OrderedCollection new.
 	importedCollections := OrderedCollection new.
-	collectionBehaviors := Dictionary new.
-	behaviorNames := Dictionary new.
-	unknownBehaviorNames := Set new.
 	derivedIndexesImported := 0.
 	acceptsExportsFromOlderVersions := false
 ]
 
 { #category : #testing }
-SoilGraphImporter >> isCollectionBehavior: aBehaviorIndex [
-	"whether the class of the behavior is SoilIndexedCollection or one of its subclasses. It is asked of the
-	class the description names, not of an object, so no cluster is materialized for it. A class this
-	image does not know is remembered by name, see #rebuildImportedCollections"
-	| name class |
-	name := behaviorNames at: aBehaviorIndex ifAbsent: [ ^ false ].
-	class := Smalltalk globals at: name ifAbsent: [
-		unknownBehaviorNames add: name.
-		^ false ].
-	^ class includesBehavior: SoilIndexedCollection
-]
-
-{ #category : #testing }
 SoilGraphImporter >> isCollectionCluster: cluster [
-	"whether the cluster holds a SoilIndexedCollection or an instance of a subclass of it: the first of its
-	behavior descriptions is the one of its class. Asked once for every behavior of the stream"
-	| first |
+	"whether the cluster holds a SoilIndexedCollection or an instance of a subclass of it. The first of its
+	behavior descriptions is the one of its class, and the class it names is asked, not an object: no
+	cluster is materialized. A class this image does not know is not a collection, see
+	#rebuildImportedCollections"
+	| first description class |
 	cluster behaviorDescriptions ifEmpty: [ ^ false ].
-	"a cluster that was written again, see #importIndexesOf:, holds the descriptions themselves"
 	first := cluster behaviorDescriptions first.
-	first := (first isKindOf: SoilBehaviorDescription)
-		ifTrue: [ first objectId ]
-		ifFalse: [ first ].
-	^ collectionBehaviors
-		at: first index
-		ifAbsentPut: [ self isCollectionBehavior: first index ]
+	"a cluster that was written again, see #importIndexesOf:, holds the descriptions themselves"
+	description := (first isKindOf: SoilBehaviorDescription)
+		ifTrue: [ first ]
+		ifFalse: [
+			"reading the description of a class this image does not know fails: it is not a collection"
+			[ transaction behaviorDescriptionWithObjectId: first andVersion: first version ]
+				on: SoilUnreadableRecord
+				do: [ ^ false ] ].
+	class := Smalltalk globals at: description behaviorIdentifier ifAbsent: [ ^ false ].
+	^ class includesBehavior: SoilIndexedCollection
 ]
 
 { #category : #importing }
@@ -328,11 +314,7 @@ SoilGraphImporter >> readBehaviorDescription [
 		materializeObject;
 		yourself .
 	
-	self importBehaviorCluster: cluster.
-	"the name the class is known by, for #isCollectionCluster:"
-	behaviorNames
-		at: (idMap at: importOid) index
-		put: cluster object behaviorIdentifier
+	self importBehaviorCluster: cluster
 ]
 
 { #category : #importing }
@@ -459,15 +441,21 @@ SoilGraphImporter >> rebuildImportedCollections [
 	write, and reach the indexes with the commit of the transaction the import is part of. The records are
 	written and the indexes of the collection exist, empty, when this runs.
 
-	A collection of a class this image does not know cannot be told from another object, and its derived
-	indexes would stay empty without a word. So an import that carries derived indexes and classes this image
-	does not know says so, naming the classes, instead of leaving them empty"
-	(derivedIndexesImported > 0 and: [ unknownBehaviorNames notEmpty ]) ifTrue: [
+	Every derived index the import brought belongs to a collection, and a collection of a class this image
+	does not know cannot be told from another object: its derived indexes would stay empty without a word.
+	So the number of derived indexes that were built has to be the number that was brought. An import of a
+	class this image does not know that has nothing to do with a collection runs through"
+	| built |
+	built := 0.
+	importedCollections do: [ :each | | collection |
+		collection := transaction objectWithId: each.
+		collection rebuildDerivedIndexes.
+		built := built + collection derivedIndexes size ].
+	built = derivedIndexesImported ifFalse: [
 		SoilUnsupportedError signal:
-			'the export holds derived indexes of a collection and classes this database does not know, one of them may be a collection whose indexes would stay empty: ',
-			unknownBehaviorNames asSortedCollection asArray printString ].
-	importedCollections do: [ :each |
-		(transaction objectWithId: each) rebuildDerivedIndexes ]
+			'the export holds ' , derivedIndexesImported printString , ' derived indexes of collections and only '
+			, built printString , ' of them belong to a collection of a class this database knows: the others belong to'
+			, ' a class it does not know, and their entries cannot be built' ]
 ]
 
 { #category : #importing }
