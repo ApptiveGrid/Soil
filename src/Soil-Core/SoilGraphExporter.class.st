@@ -325,6 +325,21 @@ SoilGraphExporter >> visitBTreeDictionary: aBTreeDictionary [
 ]
 
 { #category : #visiting }
+SoilGraphExporter >> visitDerivedIndex: aDerivedIndex [
+	"a derived index of a SoilIndexedCollection: written like the index of a dictionary, as its three
+	sizes, but with no entries. Its definition, the selector, the layout and whether its values are unique,
+	is in the object of the index and goes with it, and the importing side builds its entries from the
+	index of the collection, see SoilIndexedCollection>>#rebuildDerivedIndexes"
+	| index |
+	index := aDerivedIndex index wrapped.
+	stream
+		nextPutAll: (index keySize asByteArrayOfSize: 2);
+		nextPutAll: (index valueSize asByteArrayOfSize: 2);
+		nextPutAll: (index maxLevel asByteArrayOfSize: 2);
+		nextPutAll: (0 asByteArrayOfSize: 8)
+]
+
+{ #category : #visiting }
 SoilGraphExporter >> visitPersistentClusterVersion: aCluster [ 
 	| cluster |
 	clusters := clusters + 1.

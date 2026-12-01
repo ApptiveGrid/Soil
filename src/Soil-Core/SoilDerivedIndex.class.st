@@ -53,6 +53,11 @@ SoilDerivedIndex class >> soilTransientInstVars [
 	^ #( index segment transaction )
 ]
 
+{ #category : #visiting }
+SoilDerivedIndex >> acceptSoil: aSoilVisitor [
+	aSoilVisitor visitDerivedIndex: self
+]
+
 { #category : #adding }
 SoilDerivedIndex >> addKey: aKey objectId: objectId [
 	"aKey is the key built with #keyFor:primaryKey:, it does not depend on the object id, so the
@@ -166,6 +171,13 @@ SoilDerivedIndex >> includesKey: aKey [
 SoilDerivedIndex >> indexKey: aKey [
 	"the number the index orders aKey by"
 	^ self index indexKey: aKey
+]
+
+{ #category : #testing }
+SoilDerivedIndex >> importedIndexHasUniqueKeys [
+	"the entries of an index of a collection are all different keys, the header of the index of an
+	import says so, see SoilGraphImporter>>#importIndexesOf:"
+	^ true
 ]
 
 { #category : #testing }
