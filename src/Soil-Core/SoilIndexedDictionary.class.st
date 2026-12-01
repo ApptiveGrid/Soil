@@ -160,6 +160,12 @@ SoilIndexedDictionary >> index [
 ]
 
 { #category : #accessing }
+SoilIndexedDictionary >> indexKey: aKey [
+	"the number the index orders aKey by, see SoilIndex>>#indexKey:"
+	^ self index indexKey: aKey
+]
+
+{ #category : #accessing }
 SoilIndexedDictionary >> indexUpdated [ 
 	"This marker is idle and is kept anyway. Nothing reads #dirty but the guard below, and
 	nothing reads the transaction's indexUpdatesToCommit at all: b249af9 gave that collection
@@ -194,6 +200,12 @@ SoilIndexedDictionary >> isEmpty [
 { #category : #testing }
 SoilIndexedDictionary >> isPresentOnDisk [
 	^ self index isPresentOnDisk 
+]
+
+{ #category : #accessing }
+SoilIndexedDictionary >> keySize [
+	"the width of a key in bytes"
+	^ self index keySize
 ]
 
 { #category : #accessing }
