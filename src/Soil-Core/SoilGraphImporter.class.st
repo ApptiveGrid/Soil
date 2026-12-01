@@ -9,6 +9,11 @@ Class {
 		'toBeReplaced',
 		'replacements',
 		'legacyOids',
+		'importedCollections',
+		'collectionBehaviors',
+		'behaviorNames',
+		'unknownBehaviorNames',
+		'derivedIndexesImported',
 		'addedBehaviorNames',
 		'acceptsExportsFromOlderVersions'
 	],
@@ -63,6 +68,7 @@ SoilGraphImporter >> import [
 			  readObjectIdsToBeReplaced;
 			  readClusters;
 			  updateSegmentIndexes;
+			  rebuildImportedCollections;
 			  makeTheImportPartOfTheCommit ]
 			on: Error
 			do: [ :e |
@@ -157,7 +163,8 @@ SoilGraphImporter >> importIndexesOf: cluster [
 		transaction: transaction;
 		materializeObject.
 	dictionary id: SoilIndexedDictionary newIndexId.
-	self readIndexOfCluster: cluster withId: dictionary id.
+	dictionary importedIndexHasUniqueKeys ifNotNil: [ derivedIndexesImported := derivedIndexesImported + 1 ].
+	self readIndexOfCluster: cluster withId: dictionary id uniqueKeys: dictionary importedIndexHasUniqueKeys.
 	newCluster := cluster asNewClusterVersion
 		previousVersionPosition: 0;
 		version: cluster version;
@@ -187,7 +194,41 @@ SoilGraphImporter >> initialize [
 	idMap := Dictionary new.
 	replacements := Dictionary new.
 	addedBehaviorNames := OrderedCollection new.
+	importedCollections := OrderedCollection new.
+	collectionBehaviors := Dictionary new.
+	behaviorNames := Dictionary new.
+	unknownBehaviorNames := Set new.
+	derivedIndexesImported := 0.
 	acceptsExportsFromOlderVersions := false
+]
+
+{ #category : #testing }
+SoilGraphImporter >> isCollectionBehavior: aBehaviorIndex [
+	"whether the class of the behavior is SoilIndexedCollection or one of its subclasses. It is asked of the
+	class the description names, not of an object, so no cluster is materialized for it. A class this
+	image does not know is remembered by name, see #rebuildImportedCollections"
+	| name class |
+	name := behaviorNames at: aBehaviorIndex ifAbsent: [ ^ false ].
+	class := Smalltalk globals at: name ifAbsent: [
+		unknownBehaviorNames add: name.
+		^ false ].
+	^ class includesBehavior: SoilIndexedCollection
+]
+
+{ #category : #testing }
+SoilGraphImporter >> isCollectionCluster: cluster [
+	"whether the cluster holds a SoilIndexedCollection or an instance of a subclass of it: the first of its
+	behavior descriptions is the one of its class. Asked once for every behavior of the stream"
+	| first |
+	cluster behaviorDescriptions ifEmpty: [ ^ false ].
+	"a cluster that was written again, see #importIndexesOf:, holds the descriptions themselves"
+	first := cluster behaviorDescriptions first.
+	first := (first isKindOf: SoilBehaviorDescription)
+		ifTrue: [ first objectId ]
+		ifFalse: [ first ].
+	^ collectionBehaviors
+		at: first index
+		ifAbsentPut: [ self isCollectionBehavior: first index ]
 ]
 
 { #category : #importing }
@@ -287,7 +328,11 @@ SoilGraphImporter >> readBehaviorDescription [
 		materializeObject;
 		yourself .
 	
-	self importBehaviorCluster: cluster
+	self importBehaviorCluster: cluster.
+	"the name the class is known by, for #isCollectionCluster:"
+	behaviorNames
+		at: (idMap at: importOid) index
+		put: cluster object behaviorIdentifier
 ]
 
 { #category : #importing }
@@ -299,6 +344,7 @@ SoilGraphImporter >> readCluster [
 		pointAtLocalBehaviorDescriptions: cluster.
 	cluster indexIds ifNotEmpty: [
 		cluster := self importIndexesOf: cluster ].
+	(self isCollectionCluster: cluster) ifTrue: [ importedCollections add: cluster objectId ].
 	^ cluster
 ]
 
@@ -348,9 +394,16 @@ SoilGraphImporter >> readFormatVersion [
 
 { #category : #importing }
 SoilGraphImporter >> readIndexOfCluster: cluster withId: indexId [
+	^ self readIndexOfCluster: cluster withId: indexId uniqueKeys: nil
+]
+
+{ #category : #importing }
+SoilGraphImporter >> readIndexOfCluster: cluster withId: indexId uniqueKeys: aBooleanOrNil [
 	"An index arrives as its three sizes and then its entries; a skipped one arrives with
 	the sizes and no entries, so the structure of a grid survives without its rows. The
-	values are object ids and are remapped like every other reference."
+	values are object ids and are remapped like every other reference. The stream does not
+	say whether the keys are unique: the object that owns the index does, and aBooleanOrNil
+	is what it said, nil to leave the header as a new index has it."
 
 	| keySize valueSize maxLevel index |
 	keySize := (stream next: 2) asInteger.
@@ -363,6 +416,7 @@ SoilGraphImporter >> readIndexOfCluster: cluster withId: indexId [
 		keySize: keySize;
 		valueSize: valueSize;
 		maxLevel: maxLevel.
+	aBooleanOrNil ifNotNil: [ index uniqueKeys: aBooleanOrNil ].
 	(stream next: 8) asInteger timesRepeat: [
 		index
 			basicAt: (stream next: keySize) asInteger
@@ -396,6 +450,24 @@ SoilGraphImporter >> readObjectIdsToBeReplaced [
 		name := self readName.
 		self replacementNamed: name.
 		toBeReplaced at: (SoilObjectId readFrom: stream) put: name ]
+]
+
+{ #category : #importing }
+SoilGraphImporter >> rebuildImportedCollections [
+	"the entries of the derived indexes of a collection are not in the stream, only the index of the
+	collection and the definitions. They are built now, from the elements, through the transaction like any
+	write, and reach the indexes with the commit of the transaction the import is part of. The records are
+	written and the indexes of the collection exist, empty, when this runs.
+
+	A collection of a class this image does not know cannot be told from another object, and its derived
+	indexes would stay empty without a word. So an import that carries derived indexes and classes this image
+	does not know says so, naming the classes, instead of leaving them empty"
+	(derivedIndexesImported > 0 and: [ unknownBehaviorNames notEmpty ]) ifTrue: [
+		SoilUnsupportedError signal:
+			'the export holds derived indexes of a collection and classes this database does not know, one of them may be a collection whose indexes would stay empty: ',
+			unknownBehaviorNames asSortedCollection asArray printString ].
+	importedCollections do: [ :each |
+		(transaction objectWithId: each) rebuildDerivedIndexes ]
 ]
 
 { #category : #importing }
