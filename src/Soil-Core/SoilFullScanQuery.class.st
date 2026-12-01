@@ -68,9 +68,8 @@ SoilFullScanQuery >> isHit: anObject after: aPosition [
 			^ SoilUnsupportedError signal: 'a position without a value of the property cannot start a query on #' , property asString ].
 		order := self encoding compare: (anObject perform: property) with: aPosition attribute.
 		order = 0 ifFalse: [ ^ order > 0 ] ].
-	^ (collection primaryIndex layout encoding
-		compare: (anObject perform: collection primaryIndex selector)
-		with: aPosition primary) > 0
+	^ (collection primaryIndexKeyOf: (anObject perform: collection primarySelector))
+		> (collection primaryIndexKeyOf: aPosition primary)
 ]
 
 { #category : #private }
@@ -82,9 +81,8 @@ SoilFullScanQuery >> isHit: anObject before: aPosition [
 			^ SoilUnsupportedError signal: 'a position without a value of the property cannot start a query on #' , property asString ].
 		order := self encoding compare: (anObject perform: property) with: aPosition attribute.
 		order = 0 ifFalse: [ ^ order < 0 ] ].
-	^ (collection primaryIndex layout encoding
-		compare: (anObject perform: collection primaryIndex selector)
-		with: aPosition primary) < 0
+	^ (collection primaryIndexKeyOf: (anObject perform: collection primarySelector))
+		< (collection primaryIndexKeyOf: aPosition primary)
 ]
 
 { #category : #private }
@@ -105,18 +103,17 @@ SoilFullScanQuery >> orderOf: anObject before: another [
 	"whether anObject comes before another: by the property through the encoding, then by the primary key"
 	| property primarySelector order |
 	property := query property.
-	primarySelector := collection primaryIndex selector.
+	primarySelector := collection primarySelector.
 	order := self encoding compare: (anObject perform: property) with: (another perform: property).
 	order = 0 ifFalse: [ ^ order < 0 ].
-	^ (collection primaryIndex layout encoding
-		compare: (anObject perform: primarySelector)
-		with: (another perform: primarySelector)) < 0
+	^ (collection primaryIndexKeyOf: (anObject perform: primarySelector))
+		< (collection primaryIndexKeyOf: (another perform: primarySelector))
 ]
 
 { #category : #private }
 SoilFullScanQuery >> primaryQuery [
 	"an index query over the whole primary"
-	^ collection primaryIndex query
+	^ collection primaryQuery
 ]
 
 { #category : #private }
@@ -157,7 +154,7 @@ SoilFullScanQuery >> unsortedIterator [
 		yourself.
 	query isBackward ifTrue: [ indexQuery backwards ].
 	query start ifNotNil: [ :position | | key |
-		key := collection primaryIndex layout keyFor: position primary primaryKey: nil.
+		key := collection primaryIndexKeyOf: position primary.
 		query isBackward
 			ifTrue: [ indexQuery before: key ]
 			ifFalse: [ indexQuery after: key ] ].

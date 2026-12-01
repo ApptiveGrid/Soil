@@ -10,7 +10,7 @@ Class {
 { #category : #helpers }
 SoilIndexIteratorPreviousTest >> keyOf: anId in: aCollection [
 	"the index key of an id of the primary"
-	^ aCollection primaryIndex indexKey: (aCollection primaryIndex layout keyFor: anId primaryKey: nil)
+	^ aCollection primaryIndex indexKey: anId
 ]
 
 { #category : #accessing }
@@ -47,7 +47,7 @@ SoilIndexIteratorPreviousTest >> storeIds: someIds [
 	| tx |
 	tx := soil newTransaction.
 	tx root: (SoilIndexedCollection new
-		primary: (SoilDerivedIndex uniqueSelector: #id keySize: 8);
+		primary: ((SoilIndexedDictionary newWithBackend: SoilSkipList) keySize: 8; maxLevel: 16; yourself) selector: #id;
 		yourself).
 	someIds do: [ :each | tx root add: (self person: each) ].
 	tx commit

@@ -13,7 +13,7 @@ SoilIndexRebuildTest >> commitCollectionWith: someRows [
 	| tx |
 	tx := soil newTransaction.
 	tx root: (SoilIndexedCollection new
-		primary: (SoilDerivedIndex uniqueSelector: #id keySize: 8);
+		primary: ((SoilIndexedDictionary newWithBackend: SoilSkipList) keySize: 8; maxLevel: 16; yourself) selector: #id;
 		addIndex: (SoilDerivedIndex selector: #lastName);
 		yourself).
 	someRows do: [ :each | tx root add: (self person: each) ].
@@ -96,7 +96,7 @@ SoilIndexRebuildTest >> testAnIndexOnACollectionCreatedInTheSameTransactionIsKep
 	soil destroy; initializeFilesystem.
 	tx := soil newTransaction.
 	tx root: (SoilIndexedCollection new
-		primary: (SoilDerivedIndex uniqueSelector: #id keySize: 8);
+		primary: ((SoilIndexedDictionary newWithBackend: SoilSkipList) keySize: 8; maxLevel: 16; yourself) selector: #id;
 		yourself).
 	tx root add: (self person: #( 'p01' 'Doe' 'John' )).
 	tx root addIndex: (SoilDerivedIndex selector: #lastName).

@@ -60,7 +60,7 @@ SoilQueryIterator >> position [
 	"the place of the hit delivered last, as values: its property and its primary value"
 	| primarySelector |
 	last ifNil: [ ^ nil ].
-	primarySelector := query collection primaryIndex selector.
+	primarySelector := query collection primarySelector.
 	^ query property
 		ifNil: [ SoilQueryPosition primary: (last perform: primarySelector) ]
 		ifNotNil: [ :selector |

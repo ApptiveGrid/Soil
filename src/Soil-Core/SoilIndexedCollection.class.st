@@ -1,15 +1,16 @@
 "
 A SoilIndexedCollection is a collection of objects that is reachable through
-several indexes at once. The primary index (#primary:) is unique and holds every
-element under its primary key. Every SoilDerivedIndex added with #addIndex: derives
-its own key from the objects that are added, so the same object can be looked up by
-different properties; behind the attribute its key carries the primary key of the
-element. The primary index has to be set before derived indexes are added, and it is not added again
-as one of them. It is a SoilDerivedIndex too, a unique one, only its role in the collection differs.
+several indexes at once. The primary index is a SoilIndexedDictionary (#primary:selector:): it
+holds every element under its primary key, which the collection takes from the element by the
+selector it was given. The keys are those of a dictionary, a string shorter than the key size is
+ordered by its length first, as in any dictionary. The collection refuses an element whose primary
+key is taken already. Every SoilDerivedIndex added with #addIndex: derives its own key from the
+objects that are added, so the same object can be looked up by different properties; behind the
+attribute its key carries the primary key of the element as the bytes of the number the primary
+orders it by. The primary has to be set before derived indexes are added.
 
-#add: refuses an element whose primary key (or value in a unique derived index) is
-taken already. It builds all keys first, so a value that cannot be indexed fails
-before anything is written.
+#add: builds all keys first, so a value that cannot be indexed fails before anything is written,
+and refuses an element whose primary key, or whose value in a unique derived index, is taken.
 
 Take care: like SoilIndexedDictionary a SoilIndexedCollection has to be a root
 object of the database.
@@ -20,6 +21,7 @@ Class {
 	#instVars : [
 		'transaction',
 		'primaryIndex',
+		'primarySelector',
 		'indexes'
 	],
 	#category : #'Soil-Core-Index-Common'
@@ -32,17 +34,17 @@ SoilIndexedCollection class >> soilTransientInstVars [
 
 { #category : #adding }
 SoilIndexedCollection >> add: anObject [
-	| primaryKey keys objectId |
+	| value keys primaryKey objectId |
 	primaryIndex ifNil: [ ^ SoilUnsupportedError signal: 'the collection has no primary index' ].
 	self registerRecordCheck.
 	"all keys first, so that nothing is written for a value that cannot be indexed"
-	primaryKey := primaryIndex keyFor: anObject primaryKey: nil.
+	value := anObject perform: primarySelector.
+	primaryKey := self primaryKeyBytesForValue: value.
 	keys := indexes collect: [ :each | each keyFor: anObject primaryKey: primaryKey ].
-	primaryIndex assertFreeKey: primaryKey of: anObject.
+	self assertPrimaryFree: value.
 	indexes with: keys do: [ :each :key |
 		each isUnique ifTrue: [ each assertFreeKey: key of: anObject ] ].
-	objectId := transaction makeRoot: anObject.
-	primaryIndex addKey: primaryKey objectId: objectId.
+	objectId := primaryIndex at: value put: anObject.
 	indexes with: keys do: [ :each :key |
 		each addKey: key objectId: objectId ].
 	^ anObject
@@ -59,10 +61,10 @@ SoilIndexedCollection >> addIndex: anIndex [
 	changed the primary or an element since this one read, see SoilIndexRebuildCheck"
 	| entries elementIds |
 	primaryIndex ifNil: [ ^ SoilUnsupportedError signal: 'set the primary index before adding derived indexes' ].
-	anIndex id = primaryIndex id ifTrue: [ ^ SoilUnsupportedError signal: 'the primary index cannot also be a derived index' ].
+	anIndex selector == primarySelector ifTrue: [ ^ SoilUnsupportedError signal: 'the primary key is #' , primarySelector asString , ', an index on it is not needed' ].
 	(self indexFor: anIndex selector) ifNotNil: [
 		^ SoilUnsupportedError signal: 'the collection has an index on #' , anIndex selector asString , ' already' ].
-	anIndex primaryKeySize: primaryIndex layout keySize.
+	anIndex primaryKeySize: self primaryKeySize.
 	transaction ifNil: [
 		"not a root yet, so it holds no element and has nothing to build"
 		indexes add: anIndex.
@@ -75,6 +77,19 @@ SoilIndexedCollection >> addIndex: anIndex [
 	indexes add: anIndex.
 	transaction addCommitValidation: (SoilIndexRebuildCheck primaryIndexId: primaryIndex id elementIds: elementIds).
 	^ anIndex
+]
+
+{ #category : #private }
+SoilIndexedCollection >> assertPrimaryFree: aValue [
+	"the primary key is held by one element only, the transaction's own writes included"
+	| key |
+	(primaryIndex newIterator at: aValue ifAbsent: [ nil ]) ifNil: [ ^ self ].
+	key := self primaryKeyBytesForValue: aValue.
+	SoilKeyAlreadyPresent new
+		indexSelector: primarySelector;
+		value: aValue;
+		key: key;
+		signal
 ]
 
 { #category : #accessing }
@@ -90,8 +105,9 @@ SoilIndexedCollection >> at: aValue ifAbsent: aBlock [
 
 { #category : #accessing }
 SoilIndexedCollection >> indexFor: aSelector [
-	^ ({ primaryIndex } , indexes)
-		detect: [ :each | each notNil and: [ each selector = aSelector asSymbol ] ]
+	"the derived index on the property, nil if there is none. The primary is not one of them"
+	^ indexes
+		detect: [ :each | each selector = aSelector asSymbol ]
 		ifNone: [ nil ]
 ]
 
@@ -108,17 +124,63 @@ SoilIndexedCollection >> initialize [
 ]
 
 { #category : #accessing }
-SoilIndexedCollection >> primary: anIndex [
-	"the unique index that holds every element under its primary key"
-	anIndex isUnique ifFalse: [ ^ SoilUnsupportedError signal: 'the primary index has to be unique' ].
+SoilIndexedCollection >> primary: aDictionary selector: aSymbol [
+	"the dictionary that holds every element under its primary key, and the selector the collection
+	sends to an element to get that key. A dictionary on a SoilSkipList, with its key size set"
 	primaryIndex ifNotNil: [ ^ SoilUnsupportedError signal: 'the primary index is set already' ].
-	primaryIndex := anIndex.
-	^ anIndex
+	primaryIndex := aDictionary.
+	primarySelector := aSymbol asSymbol.
+	^ aDictionary
 ]
 
 { #category : #accessing }
 SoilIndexedCollection >> primaryIndex [
 	^ primaryIndex
+]
+
+{ #category : #private }
+SoilIndexedCollection >> primaryIndexKeyOf: aValue [
+	"the number the primary orders aValue by, the key of a dictionary. A value it cannot take is
+	an error that names the collection's primary key"
+	"a negative number would be packed as its absolute value and meet the positive one"
+	(aValue isInteger and: [ aValue < 0 ]) ifTrue: [
+		^ SoilUnsupportedError signal:
+			'primary key #' , primarySelector asString , ': ' , aValue printString , ' is negative' ].
+	^ [ primaryIndex index indexKey: aValue ]
+		on: Error
+		do: [ :error |
+			SoilUnsupportedError signal:
+				'primary key #' , primarySelector asString , ': ' , aValue printString
+				, ' cannot be used as a key, ' , error messageText ]
+]
+
+{ #category : #private }
+SoilIndexedCollection >> primaryKeyBytesForValue: aValue [
+	"the key of the primary as the bytes of its whole key size, what a derived index puts behind
+	its attribute"
+	^ (self primaryIndexKeyOf: aValue) asByteArrayOfSize: self primaryKeySize
+]
+
+{ #category : #private }
+SoilIndexedCollection >> primaryKeyBytesOf: anObject [
+	^ self primaryKeyBytesForValue: (anObject perform: primarySelector)
+]
+
+{ #category : #accessing }
+SoilIndexedCollection >> primaryKeySize [
+	"the width of the keys of the primary in bytes, which a derived index puts behind its attribute"
+	^ primaryIndex keySize
+]
+
+{ #category : #accessing }
+SoilIndexedCollection >> primaryQuery [
+	"an index query over the primary, in the order of its keys"
+	^ SoilIndexQuery on: primaryIndex
+]
+
+{ #category : #accessing }
+SoilIndexedCollection >> primarySelector [
+	^ primarySelector
 ]
 
 { #category : #accessing }
@@ -141,21 +203,28 @@ SoilIndexedCollection >> remove: anObject [
 	and the removal is refused with a SoilKeyNotPresent. Every index is checked before any entry
 	is removed, so a refused removal leaves the element in all of them. The object itself stays
 	in the database, only its entries go; what happens to its record is up to the garbage collection"
-	| primaryKey keys objectId entries |
+	| value primaryKey keys objectId |
 	primaryIndex ifNil: [ ^ SoilUnsupportedError signal: 'the collection has no primary index' ].
 	self registerRecordCheck.
-	primaryKey := primaryIndex keyFor: anObject primaryKey: nil.
+	value := anObject perform: primarySelector.
+	primaryKey := self primaryKeyBytesForValue: value.
 	keys := indexes collect: [ :each | each keyFor: anObject primaryKey: primaryKey ].
 	objectId := self objectIdOf: anObject.
-	entries := { primaryIndex -> primaryKey } , (indexes with: keys collect: [ :each :key | each -> key ]).
-	entries do: [ :each |
-		(each key holdsKey: each value objectId: objectId) ifFalse: [
+	(self holdsPrimaryKey: (self primaryIndexKeyOf: value) objectId: objectId) ifFalse: [
+		SoilKeyNotPresent new
+			indexSelector: primarySelector;
+			key: primaryKey;
+			elementId: value;
+			signal ].
+	indexes with: keys do: [ :each :key |
+		(each holdsKey: key objectId: objectId) ifFalse: [
 			SoilKeyNotPresent new
-				indexSelector: each key selector;
-				key: each value;
-				elementId: (anObject perform: primaryIndex selector);
+				indexSelector: each selector;
+				key: key;
+				elementId: value;
 				signal ] ].
-	entries do: [ :each | each key removeKey: each value ].
+	primaryIndex removeKey: value.
+	indexes with: keys do: [ :each :key | each removeKey: key ].
 	^ anObject
 ]
 
@@ -166,10 +235,10 @@ SoilIndexedCollection >> buildEntriesOf: anIndex into: someEntries elementIds: s
 	record of the transaction, the one a new element is given its index in at the commit"
 	| iterator seen |
 	seen := Set new.
-	iterator := primaryIndex query iterator.
+	iterator := self primaryQuery iterator.
 	[ iterator atEnd ] whileFalse: [ | element key objectId |
 		element := iterator next theNonSoilProxy.
-		key := anIndex keyFor: element primaryKey: (primaryIndex keyFor: element primaryKey: nil).
+		key := anIndex keyFor: element primaryKey: (self primaryKeyBytesOf: element).
 		(anIndex isUnique and: [ (seen includes: (anIndex indexKey: key)) ]) ifTrue: [
 			SoilKeyAlreadyPresent new
 				indexSelector: anIndex selector;
@@ -185,10 +254,12 @@ SoilIndexedCollection >> buildEntriesOf: anIndex into: someEntries elementIds: s
 { #category : #private }
 SoilIndexedCollection >> committedKeyIn: anIndex of: aCopy [
 	"the key anIndex held for the committed state of an element, aCopy of the object as it was
-	read. The primary key it carries is the committed one"
+	read. The primary key it carries is the committed one. For the primary, which is not a derived
+	index, the key is the number it orders the committed value by"
+	anIndex == primaryIndex ifTrue: [ ^ self primaryIndexKeyOf: (aCopy perform: primarySelector) ].
 	^ anIndex indexKey: (anIndex
 		keyFor: aCopy
-		primaryKey: (primaryIndex keyFor: aCopy primaryKey: nil))
+		primaryKey: (self primaryKeyBytesOf: aCopy))
 ]
 
 { #category : #private }
@@ -199,6 +270,13 @@ SoilIndexedCollection >> committedCopyOf: anObjectId [
 	^ (transaction recordWithId: anObjectId)
 		transaction: transaction;
 		materializeObjectUsing: transaction newMaterializer
+]
+
+{ #category : #private }
+SoilIndexedCollection >> holdsPrimaryKey: aKey objectId: anObjectId [
+	"whether the primary holds the element with anObjectId under aKey"
+	anObjectId ifNil: [ ^ false ].
+	^ ((primaryIndex newIterator at: aKey ifAbsent: [ ^ false ]) asSoilObjectId) = anObjectId
 ]
 
 { #category : #private }
@@ -272,35 +350,49 @@ SoilIndexedCollection >> update: anObject [
 	"puts every index of the element under the keys of its attributes as they are now, after one
 	of them was changed. The key an index holds it under is the old one, see #oldKeysOf:objectId:.
 	An index whose key did not change is not written. An index whose key did is changed with a
-	removal of the old and an addition of the new key. Everything is checked before anything is
-	written: every old entry has to be there and to point at the element, else a SoilKeyNotPresent,
-	every new key of the primary and of a unique derived index has to be free, else a
-	SoilKeyAlreadyPresent. The index core overwrites a key it moves to, so that is checked here"
-	| objectId all newPrimaryKey newKeys oldKeys changed |
+	removal of the old and an addition of the new key. When the primary key changes, the element
+	moves in every derived index as well, as the primary key is part of their keys. Everything is
+	checked before anything is written: every old entry has to be there and to point at the element,
+	else a SoilKeyNotPresent, every new key of the primary and of a unique derived index has to be
+	free, else a SoilKeyAlreadyPresent. The index core overwrites a key it moves to, so that is
+	checked here"
+	| objectId value newPrimaryKey primaryBytes newKeys oldKeys oldPrimaryKey changed |
 	primaryIndex ifNil: [ ^ SoilUnsupportedError signal: 'the collection has no primary index' ].
 	self registerRecordCheck.
 	objectId := self objectIdOf: anObject.
-	all := { primaryIndex } , indexes.
-	newPrimaryKey := primaryIndex keyFor: anObject primaryKey: nil.
-	newKeys := all collect: [ :each | each keyFor: anObject primaryKey: newPrimaryKey ].
+	value := anObject perform: primarySelector.
+	newPrimaryKey := self primaryIndexKeyOf: value.
+	primaryBytes := self primaryKeyBytesForValue: value.
+	newKeys := indexes collect: [ :each | each keyFor: anObject primaryKey: primaryBytes ].
 	oldKeys := self oldKeysOf: anObject objectId: objectId.
-	all with: oldKeys do: [ :each :old |
+	oldPrimaryKey := oldKeys first.
+	oldKeys := oldKeys allButFirst.
+	(oldPrimaryKey notNil and: [ self holdsPrimaryKey: oldPrimaryKey objectId: objectId ]) ifFalse: [
+		SoilKeyNotPresent new
+			indexSelector: primarySelector;
+			key: (oldPrimaryKey ifNil: [ primaryBytes ] ifNotNil: [ oldPrimaryKey asByteArrayOfSize: self primaryKeySize ]);
+			elementId: value;
+			signal ].
+	indexes with: oldKeys do: [ :each :old |
 		(old notNil and: [ each holdsKey: old objectId: objectId ]) ifFalse: [
 			SoilKeyNotPresent new
 				indexSelector: each selector;
-				key: (old ifNil: [ newPrimaryKey ] ifNotNil: [ old asByteArrayOfSize: each layout keySize ]);
-				elementId: (anObject perform: primaryIndex selector);
+				key: (old ifNil: [ primaryBytes ] ifNotNil: [ old asByteArrayOfSize: each layout keySize ]);
+				elementId: value;
 				signal ] ].
-	changed := (1 to: all size) select: [ :i |
-		((all at: i) indexKey: (newKeys at: i)) ~= (oldKeys at: i) ].
+	changed := (1 to: indexes size) select: [ :i |
+		((indexes at: i) indexKey: (newKeys at: i)) ~= (oldKeys at: i) ].
+	newPrimaryKey = oldPrimaryKey ifFalse: [ self assertPrimaryFree: value ].
 	changed do: [ :i |
 		| each |
-		each := all at: i.
-		(each == primaryIndex or: [ each isUnique ]) ifTrue: [
-			each assertFreeKey: (newKeys at: i) of: anObject ] ].
+		each := indexes at: i.
+		each isUnique ifTrue: [ each assertFreeKey: (newKeys at: i) of: anObject ] ].
+	newPrimaryKey = oldPrimaryKey ifFalse: [
+		primaryIndex removeKey: oldPrimaryKey.
+		primaryIndex at: value put: anObject ].
 	changed do: [ :i |
-		(all at: i) removeKey: (oldKeys at: i).
-		(all at: i) addKey: (newKeys at: i) objectId: objectId ].
+		(indexes at: i) removeKey: (oldKeys at: i).
+		(indexes at: i) addKey: (newKeys at: i) objectId: objectId ].
 	^ anObject
 ]
 

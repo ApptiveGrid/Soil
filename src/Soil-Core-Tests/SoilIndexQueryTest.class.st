@@ -26,7 +26,7 @@ SoilIndexQueryTest >> ids: aCollection [
 { #category : #helpers }
 SoilIndexQueryTest >> newCollection [
 	^ SoilIndexedCollection new
-		primary: (SoilDerivedIndex uniqueSelector: #id keySize: 8);
+		primary: ((SoilIndexedDictionary newWithBackend: SoilSkipList) keySize: 8; maxLevel: 16; yourself) selector: #id;
 		addIndex: (SoilDerivedIndex selector: #lastName);
 		addIndex: (SoilDerivedIndex selector: #compositeKey);
 		addIndex: (SoilDerivedIndex uniqueSelector: #firstName keySize: 16);
@@ -288,24 +288,23 @@ SoilIndexQueryTest >> testEntriesAreSeenThatTheTransactionChanged [
 
 { #category : #tests }
 SoilIndexQueryTest >> testExcludedEndsAtTheSmallestAndTheLargestKeyAreEmptyNotAnError [
-	| tx index highest lowest |
+	| tx highest lowest |
 	self commitPersons: self rows.
 	tx := soil newTransaction.
-	index := tx root primaryIndex.
 	highest := ByteArray new: 8 withAll: 255.
 	lowest := ByteArray new: 8.
 	self
-		assert: (index query
+		assert: (tx root primaryQuery
 			range: (SoilKeyRange firstKey: highest lastKey: nil keySize: 8 includeFirst: false includeLast: true);
 			yourself) count
 		equals: 0.
 	self
-		assert: (index query
+		assert: (tx root primaryQuery
 			range: (SoilKeyRange firstKey: nil lastKey: lowest keySize: 8 includeFirst: true includeLast: false);
 			yourself) count
 		equals: 0.
 	self
-		assert: (index query
+		assert: (tx root primaryQuery
 			range: (SoilKeyRange firstKey: lowest lastKey: highest keySize: 8 includeFirst: false includeLast: false);
 			yourself) count
 		equals: 8.
@@ -458,7 +457,7 @@ SoilIndexQueryTest >> testPrimaryAndUniqueDerivedIndexCanBeQueried [
 	self commitPersons: self rows.
 	tx := soil newTransaction.
 	self
-		assert: (self ids: (tx root primaryIndex queryFrom: 'p02' to: 'p04') iterator upToEnd)
+		assert: (self ids: (tx root query property: #id; from: 'p02' to: 'p04'; yourself) iterator upToEnd)
 		equals: #( 'p02' 'p03' 'p04' ).
 	self
 		assert: (self ids: ((tx root indexFor: #firstName) queryFor: 'Pat') iterator upToEnd)
@@ -546,7 +545,7 @@ SoilIndexQueryTest >> testRangeEndsOfAUniqueIndexCanBeLeftOut [
 	self commitPersons: self rows.
 	tx := soil newTransaction.
 	self
-		assert: (self ids: (tx root primaryIndex queryFrom: 'p02' to: 'p05' includeFirst: false includeLast: false) iterator upToEnd)
+		assert: (self ids: (tx root query property: #id; from: 'p02' to: 'p05' includeFirst: false includeLast: false; yourself) iterator upToEnd)
 		equals: #( 'p03' 'p04' ).
 	tx abort
 ]

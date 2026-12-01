@@ -53,28 +53,63 @@ SoilQueryPlanner >> indexQueryFor: aSoilQuery on: anIndex [
 
 { #category : #private }
 SoilQueryPlanner >> keyOf: aPosition in: anIndex for: aSoilQuery [
-	"the whole key of the entry a position stands for in anIndex"
-	| primaryLayout |
-	primaryLayout := collection primaryIndex layout.
-	anIndex id = collection primaryIndex id ifTrue: [
-		^ primaryLayout keyFor: aPosition primary primaryKey: nil ].
+	"the whole key of the entry a position stands for in the derived index anIndex"
 	aPosition attribute isNil ifTrue: [
 		^ SoilUnsupportedError signal: 'a position without a value of the property cannot start a query on #' , aSoilQuery property asString ].
 	^ anIndex layout
 		keyFor: aPosition attribute
-		primaryKey: (primaryLayout keyFor: aPosition primary primaryKey: nil)
+		primaryKey: (collection primaryKeyBytesForValue: aPosition primary)
 ]
 
 { #category : #planning }
 SoilQueryPlanner >> plan: aSoilQuery [
 	"an index query or a scan, as the rule in the class comment says"
-	| index |
-	(aSoilQuery property isNil and: [ aSoilQuery comparison notNil ]) ifTrue: [
+	| index property |
+	property := aSoilQuery property.
+	(property isNil and: [ aSoilQuery comparison notNil ]) ifTrue: [
 		^ SoilUnsupportedError signal: 'a comparison needs the property it is about' ].
-	index := aSoilQuery property
-		ifNil: [ collection primaryIndex ]
-		ifNotNil: [ :property | collection indexFor: property ].
+	(property isNil or: [ property == collection primarySelector ]) ifTrue: [
+		^ self primaryQueryFor: aSoilQuery ].
+	index := collection indexFor: property.
 	^ index
 		ifNil: [ SoilFullScanQuery on: aSoilQuery in: collection ]
 		ifNotNil: [ self indexQueryFor: aSoilQuery on: index ]
+]
+
+{ #category : #private }
+SoilQueryPlanner >> primaryQueryFor: aSoilQuery [
+	"the query over the primary, which holds the elements in the order of the primary key. The
+	property is its key, if one is given, and its keys are numbers: a comparison is a range of them"
+	| indexQuery |
+	indexQuery := collection primaryQuery.
+	aSoilQuery comparison ifNotNil: [ :comparison |
+		indexQuery range: (self primaryRangeOf: comparison) ].
+	indexQuery
+		predicate: aSoilQuery predicate;
+		offset: aSoilQuery offset;
+		limit: aSoilQuery limit.
+	aSoilQuery isBackward ifTrue: [ indexQuery backwards ].
+	aSoilQuery start ifNotNil: [ :position | | key |
+		key := collection primaryIndexKeyOf: position primary.
+		aSoilQuery isBackward
+			ifTrue: [ indexQuery before: key ]
+			ifFalse: [ indexQuery after: key ] ].
+	^ indexQuery
+]
+
+{ #category : #private }
+SoilQueryPlanner >> primaryRangeOf: aComparison [
+	"the range of keys of the primary that lets through what aComparison does. The keys of a dictionary
+	are packed numbers, so the start of a value is no range of them"
+	| bytesOf |
+	aComparison kind == #startingWith ifTrue: [
+		^ SoilUnsupportedError signal: 'the start of a primary key cannot be read, its keys are packed as numbers' ].
+	bytesOf := [ :value |
+		value ifNotNil: [ (collection primaryIndexKeyOf: value) asByteArrayOfSize: collection primaryKeySize ] ].
+	^ SoilKeyRange
+		firstKey: (bytesOf value: aComparison low)
+		lastKey: (bytesOf value: aComparison high)
+		keySize: collection primaryKeySize
+		includeFirst: aComparison includesFirst
+		includeLast: aComparison includesLast
 ]
