@@ -18,6 +18,7 @@ Class {
 		'id',
 		'index',
 		'layout',
+		'primary',
 		'segment',
 		'transaction'
 	],
@@ -51,6 +52,11 @@ SoilDerivedIndex class >> uniqueSelector: aSymbol keySize: anInteger [
 { #category : #accessing }
 SoilDerivedIndex class >> soilTransientInstVars [
 	^ #( index segment transaction )
+]
+
+{ #category : #visiting }
+SoilDerivedIndex >> acceptSoil: aSoilVisitor [
+	aSoilVisitor visitDerivedIndex: self
 ]
 
 { #category : #adding }
@@ -90,6 +96,13 @@ SoilDerivedIndex >> at: aValue ifAbsent: aBlock [
 		do: [ :error |
 			SoilUnsupportedError signal: 'derived index on #' , selector asString , ': ' , error messageText ].
 	^ self newIterator at: key ifAbsent: [ ^ aBlock value ]
+]
+
+{ #category : #initialization }
+SoilDerivedIndex >> bePrimary [
+	"the collection holds its elements in this index, see SoilIndexedCollection>>#primary:. A graph
+	export writes the entries of the primary and only the definition of the others"
+	primary := true
 ]
 
 { #category : #initialization }
@@ -169,6 +182,13 @@ SoilDerivedIndex >> indexKey: aKey [
 ]
 
 { #category : #testing }
+SoilDerivedIndex >> importedIndexHasUniqueKeys [
+	"the entries of an index of a collection are all different keys, the header of the index of an
+	import says so, see SoilGraphImporter>>#importIndexesOf:"
+	^ true
+]
+
+{ #category : #testing }
 SoilDerivedIndex >> isPresentOnDisk [
 	^ self index isPresentOnDisk
 ]
@@ -177,6 +197,11 @@ SoilDerivedIndex >> isPresentOnDisk [
 SoilDerivedIndex >> find: aValue [
 	"all objects whose attribute is aValue, in the order of their primary keys"
 	^ (self queryFor: aValue) iterator upToEnd
+]
+
+{ #category : #testing }
+SoilDerivedIndex >> isPrimary [
+	^ primary == true
 ]
 
 { #category : #testing }

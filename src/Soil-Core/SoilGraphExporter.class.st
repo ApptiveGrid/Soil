@@ -325,6 +325,37 @@ SoilGraphExporter >> visitBTreeDictionary: aBTreeDictionary [
 ]
 
 { #category : #visiting }
+SoilGraphExporter >> visitDerivedIndex: aDerivedIndex [
+	"an index of a SoilIndexedCollection, written like the index of a dictionary: keySize, valueSize
+	and maxLevel, then the number of entries and the entries. Only the primary index writes its
+	entries: they are what the collection holds, and what they point at is exported with them. The
+	others write the sizes and no entries; their definition, the selector, the layout and whether
+	their values are unique, is in the object of the index, and the importing side builds their
+	entries from the primary. An index to skip writes none either, see #skipIndexes:"
+	| index keySize valueSize maxLevel count |
+	index := aDerivedIndex index wrapped.
+	keySize := index keySize.
+	valueSize := index valueSize.
+	maxLevel := index maxLevel.
+	stream
+		nextPutAll: (keySize asByteArrayOfSize: 2);
+		nextPutAll: (valueSize asByteArrayOfSize: 2);
+		nextPutAll: (maxLevel asByteArrayOfSize: 2).
+	(aDerivedIndex isPrimary and: [ (indexesToSkip includes: aDerivedIndex id) not ])
+		ifFalse: [ stream nextPutAll: (0 asByteArrayOfSize: 8) ]
+		ifTrue: [
+			count := 0.
+			stream nextPutAll: (index values size asByteArrayOfSize: 8).
+			index newIterator associationsDo: [ :assoc | | objectId |
+				count := count + 1.
+				objectId := assoc value asSoilObjectId.
+				self processObjectId: objectId.
+				stream
+					nextPutAll: (assoc key asByteArrayOfSize: keySize);
+					nextPutAll: (objectId asByteArrayOfSize: valueSize) ] ]
+]
+
+{ #category : #visiting }
 SoilGraphExporter >> visitPersistentClusterVersion: aCluster [ 
 	| cluster |
 	clusters := clusters + 1.

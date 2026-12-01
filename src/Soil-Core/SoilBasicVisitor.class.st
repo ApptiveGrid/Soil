@@ -59,6 +59,11 @@ SoilBasicVisitor >> visitDatabaseJournal: aSoilJournal [
 ]
 
 { #category : #visiting }
+SoilBasicVisitor >> visitDerivedIndex: aSoilDerivedIndex [ 
+	
+]
+
+{ #category : #visiting }
 SoilBasicVisitor >> visitFirstSegment: aSoilObjectSegment [ 
 	self visit: (aSoilObjectSegment at: 1).
 	self visitObjectSegment: aSoilObjectSegment
