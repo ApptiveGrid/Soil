@@ -11,36 +11,36 @@ Class {
 	#name : #SoilIndexRebuildCheck,
 	#superclass : #Object,
 	#instVars : [
-		'primaryIndexId',
+		'indexId',
 		'elementIds'
 	],
 	#category : #'Soil-Core-Index-Common'
 }
 
 { #category : #'instance creation' }
-SoilIndexRebuildCheck class >> primaryIndexId: aString elementIds: aSet [
+SoilIndexRebuildCheck class >> indexId: aString elementIds: aSet [
 	^ self new
-		setPrimaryIndexId: aString elementIds: aSet;
+		setIndexId: aString elementIds: aSet;
 		yourself
 ]
 
 { #category : #private }
 SoilIndexRebuildCheck >> isChangeIn: aJournal [
 	^ aJournal entries anySatisfy: [ :each |
-		(each modifiesIndex and: [ each id = primaryIndexId ]) or: [
+		(each modifiesIndex and: [ each id = indexId ]) or: [
 			each providesObjectIds and: [ each objectIds anySatisfy: [ :id | elementIds includes: id ] ] ] ]
 ]
 
 { #category : #initialization }
-SoilIndexRebuildCheck >> setPrimaryIndexId: aString elementIds: aSet [
-	primaryIndexId := aString.
+SoilIndexRebuildCheck >> setIndexId: aString elementIds: aSet [
+	indexId := aString.
 	elementIds := aSet
 ]
 
 { #category : #private }
 SoilIndexRebuildCheck >> signalChange [
 	^ SoilIndexHasConcurrentChange new
-		indexId: primaryIndexId;
+		indexId: indexId;
 		signal
 ]
 

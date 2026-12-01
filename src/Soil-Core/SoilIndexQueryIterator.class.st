@@ -186,7 +186,7 @@ SoilIndexQueryIterator >> nextAssociationInDirection [
 { #category : #accessing }
 SoilIndexQueryIterator >> position [
 	"the whole key of the last hit delivered, nil if there was none"
-	^ lastKey ifNotNil: [ :key | key asByteArrayOfSize: query index layout keySize ]
+	^ lastKey ifNotNil: [ :key | key asByteArrayOfSize: query index keySize ]
 ]
 
 { #category : #accessing }

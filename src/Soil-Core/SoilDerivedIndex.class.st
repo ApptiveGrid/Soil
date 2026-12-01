@@ -197,6 +197,12 @@ SoilDerivedIndex >> keyFor: anObject primaryKey: aByteArray [
 ]
 
 { #category : #accessing }
+SoilDerivedIndex >> keySize [
+	"the width of a key in bytes"
+	^ layout keySize
+]
+
+{ #category : #accessing }
 SoilDerivedIndex >> keySize: anInteger [
 	"before the first entry is added: the key size is part of the layout and of the header
 	of the index"

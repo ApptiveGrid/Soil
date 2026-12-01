@@ -21,7 +21,7 @@ SoilIndexedCollectionTest >> keyTakenIn: aBlock [
 { #category : #helpers }
 SoilIndexedCollectionTest >> newCollection [
 	^ SoilIndexedCollection new
-		primary: (SoilDerivedIndex uniqueSelector: #id keySize: 8);
+		index: ((SoilIndexedDictionary newWithBackend: SoilSkipList) keySize: 8; maxLevel: 16; yourself) selector: #id;
 		addIndex: (SoilDerivedIndex selector: #lastName);
 		addIndex: (SoilDerivedIndex selector: #firstName);
 		yourself
@@ -222,11 +222,11 @@ SoilIndexedCollectionTest >> testKeySizeIsSetPerIndex [
 ]
 
 { #category : #tests }
-SoilIndexedCollectionTest >> testPrimaryIsKeptApartFromTheDerivedIndexes [
+SoilIndexedCollectionTest >> testTheIndexIsKeptApartFromTheDerivedIndexes [
 	| collection tx tx2 |
 	collection := self newCollection.
-	self assert: collection primaryIndex selector equals: #id.
-	self assert: (collection indexes collect: #selector) asArray equals: #( lastName firstName ).
+	self assert: collection indexSelector equals: #id.
+	self assert: (collection derivedIndexes collect: #selector) asArray equals: #( lastName firstName ).
 	tx := soil newTransaction.
 	tx root: collection.
 	tx root
@@ -236,8 +236,9 @@ SoilIndexedCollectionTest >> testPrimaryIsKeptApartFromTheDerivedIndexes [
 
 	tx2 := soil newTransaction.
 	self assert: tx2 root values size equals: 2.
-	self assert: (tx2 root indexFor: #id) id equals: tx2 root primaryIndex id.
-	self assert: (tx2 root indexes collect: #selector) asArray equals: #( lastName firstName ).
+	self assert: (tx2 root indexFor: #id) isNil.
+	self assert: tx2 root indexSelector equals: #id.
+	self assert: (tx2 root derivedIndexes collect: #selector) asArray equals: #( lastName firstName ).
 	tx2 abort
 ]
 
@@ -351,7 +352,7 @@ SoilIndexedCollectionTest >> testUniqueDerivedIndexRefusesASecondElementWithTheS
 	| tx tx2 error |
 	tx := soil newTransaction.
 	tx root: (SoilIndexedCollection new
-		primary: (SoilDerivedIndex uniqueSelector: #id keySize: 8);
+		index: ((SoilIndexedDictionary newWithBackend: SoilSkipList) keySize: 8; maxLevel: 16; yourself) selector: #id;
 		addIndex: (SoilDerivedIndex uniqueSelector: #lastName keySize: 16);
 		yourself).
 	tx root add: (self newPersonNamed: 'John' surname: 'Doe').
@@ -372,7 +373,7 @@ SoilIndexedCollectionTest >> testUniqueDerivedIndexRefusesASecondElementWithTheS
 SoilIndexedCollectionTest >> testDerivedIndexNeedsRoomBesideThePrimaryKey [
 	| collection |
 	collection := SoilIndexedCollection new
-		primary: (SoilDerivedIndex uniqueSelector: #id keySize: 12);
+		index: ((SoilIndexedDictionary newWithBackend: SoilSkipList) keySize: 12; maxLevel: 16; yourself) selector: #id;
 		yourself.
 	self
 		should: [ collection addIndex: (SoilDerivedIndex selector: #lastName keySize: 12) ]
@@ -388,11 +389,11 @@ SoilIndexedCollectionTest >> testNoDerivedIndexBeforeThePrimary [
 ]
 
 { #category : #tests }
-SoilIndexedCollectionTest >> testPrimaryCannotBeAddedAsADerivedIndex [
+SoilIndexedCollectionTest >> testNoDerivedIndexOnThePrimaryKey [
 	| collection |
 	collection := self newCollection.
 	self
-		should: [ collection addIndex: collection primaryIndex ]
+		should: [ collection addIndex: (SoilDerivedIndex selector: #id) ]
 		raise: SoilUnsupportedError
 ]
 
@@ -488,8 +489,8 @@ SoilIndexedCollectionTest >> testRemovingAnElementThatWasNeverAddedIsRefused [
 	self assert: error notNil.
 	self assert: error indexSelector equals: #id.
 	self assert: error elementId equals: 'p9'.
-	self assert: error key equals: #[112 57 0 0 0 0 0 0].
-	self assert: error messageText equals: 'derived index on #id holds no entry #[112 57 0 0 0 0 0 0] for the element ''p9'''.
+	self assert: error key equals: #[0 0 0 0 0 0 112 57].
+	self assert: error messageText equals: 'derived index on #id holds no entry #[0 0 0 0 0 0 112 57] for the element ''p9'''.
 	tx abort
 ]
 
@@ -727,7 +728,7 @@ SoilIndexedCollectionTest >> testUpdateToATakenValueOfAUniqueIndexIsRefusedAndCh
 	| tx person |
 	tx := soil newTransaction.
 	tx root: (SoilIndexedCollection new
-		primary: (SoilDerivedIndex uniqueSelector: #id keySize: 8);
+		index: ((SoilIndexedDictionary newWithBackend: SoilSkipList) keySize: 8; maxLevel: 16; yourself) selector: #id;
 		addIndex: (SoilDerivedIndex uniqueSelector: #lastName keySize: 16);
 		addIndex: (SoilDerivedIndex selector: #firstName);
 		yourself).

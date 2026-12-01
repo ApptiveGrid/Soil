@@ -13,7 +13,7 @@ SoilIndexRebuildTest >> commitCollectionWith: someRows [
 	| tx |
 	tx := soil newTransaction.
 	tx root: (SoilIndexedCollection new
-		primary: (SoilDerivedIndex uniqueSelector: #id keySize: 8);
+		index: ((SoilIndexedDictionary newWithBackend: SoilSkipList) keySize: 8; maxLevel: 16; yourself) selector: #id;
 		addIndex: (SoilDerivedIndex selector: #lastName);
 		yourself).
 	someRows do: [ :each | tx root add: (self person: each) ].
@@ -96,7 +96,7 @@ SoilIndexRebuildTest >> testAnIndexOnACollectionCreatedInTheSameTransactionIsKep
 	soil destroy; initializeFilesystem.
 	tx := soil newTransaction.
 	tx root: (SoilIndexedCollection new
-		primary: (SoilDerivedIndex uniqueSelector: #id keySize: 8);
+		index: ((SoilIndexedDictionary newWithBackend: SoilSkipList) keySize: 8; maxLevel: 16; yourself) selector: #id;
 		yourself).
 	tx root add: (self person: #( 'p01' 'Doe' 'John' )).
 	tx root addIndex: (SoilDerivedIndex selector: #lastName).
@@ -221,7 +221,7 @@ SoilIndexRebuildTest >> testRebuildOfAUniqueIndexFailsOnADoubleValue [
 	self assert: error indexSelector equals: #lastName.
 	self assert: error value equals: 'Doe'.
 	self assert: (tx root indexFor: #lastName) isNil.
-	self assert: tx root indexes isEmpty.
+	self assert: tx root derivedIndexes isEmpty.
 	tx abort
 ]
 
@@ -246,14 +246,14 @@ SoilIndexRebuildTest >> testRebuildThatCannotTakeAValueLeavesNoIndexAndNoEntries
 SoilIndexRebuildTest >> testRemoveIndexUnhooksAndRefusesThePrimaryAndAStranger [
 	| tx tx2 |
 	tx := soil newTransaction.
-	self should: [ tx root removeIndex: tx root primaryIndex ] raise: SoilUnsupportedError.
+	self should: [ tx root removeIndex: tx root index ] raise: SoilUnsupportedError.
 	self should: [ tx root removeIndex: (SoilDerivedIndex selector: #lastName) ] raise: SoilUnsupportedError.
 	tx root removeIndex: (tx root indexFor: #lastName).
 	self assert: (tx root indexFor: #lastName) isNil.
 	tx commit.
 	tx2 := soil newTransaction.
 	self assert: (tx2 root indexFor: #lastName) isNil.
-	self assert: tx2 root indexes isEmpty.
+	self assert: tx2 root derivedIndexes isEmpty.
 	"a query on the property falls back on the full scan"
 	self
 		assert: (self idsOf: (tx2 root query property: #lastName; equalTo: 'Doe'; yourself) iterator upToEnd)

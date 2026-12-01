@@ -58,15 +58,15 @@ SoilQueryIterator >> next: anInteger [
 { #category : #accessing }
 SoilQueryIterator >> position [
 	"the place of the hit delivered last, as values: its property and its primary value"
-	| primarySelector |
+	| indexSelector |
 	last ifNil: [ ^ nil ].
-	primarySelector := query collection primaryIndex selector.
+	indexSelector := query collection indexSelector.
 	^ query property
-		ifNil: [ SoilQueryPosition primary: (last perform: primarySelector) ]
+		ifNil: [ SoilQueryPosition primary: (last perform: indexSelector) ]
 		ifNotNil: [ :selector |
 			SoilQueryPosition
 				attribute: (last perform: selector)
-				primary: (last perform: primarySelector) ]
+				primary: (last perform: indexSelector) ]
 ]
 
 { #category : #accessing }
