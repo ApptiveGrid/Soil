@@ -26,7 +26,7 @@ SoilIndexQueryTest >> ids: aCollection [
 { #category : #helpers }
 SoilIndexQueryTest >> newCollection [
 	^ SoilIndexedCollection new
-		primary: ((SoilIndexedDictionary newWithBackend: SoilSkipList) keySize: 8; maxLevel: 16; yourself) selector: #id;
+		index: ((SoilIndexedDictionary newWithBackend: SoilSkipList) keySize: 8; maxLevel: 16; yourself) selector: #id;
 		addIndex: (SoilDerivedIndex selector: #lastName);
 		addIndex: (SoilDerivedIndex selector: #compositeKey);
 		addIndex: (SoilDerivedIndex uniqueSelector: #firstName keySize: 16);
@@ -294,17 +294,17 @@ SoilIndexQueryTest >> testExcludedEndsAtTheSmallestAndTheLargestKeyAreEmptyNotAn
 	highest := ByteArray new: 8 withAll: 255.
 	lowest := ByteArray new: 8.
 	self
-		assert: (tx root primaryQuery
+		assert: (tx root indexQuery
 			range: (SoilKeyRange firstKey: highest lastKey: nil keySize: 8 includeFirst: false includeLast: true);
 			yourself) count
 		equals: 0.
 	self
-		assert: (tx root primaryQuery
+		assert: (tx root indexQuery
 			range: (SoilKeyRange firstKey: nil lastKey: lowest keySize: 8 includeFirst: true includeLast: false);
 			yourself) count
 		equals: 0.
 	self
-		assert: (tx root primaryQuery
+		assert: (tx root indexQuery
 			range: (SoilKeyRange firstKey: lowest lastKey: highest keySize: 8 includeFirst: false includeLast: false);
 			yourself) count
 		equals: 8.

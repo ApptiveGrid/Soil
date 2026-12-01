@@ -10,7 +10,7 @@ Class {
 { #category : #helpers }
 SoilIndexIteratorPreviousTest >> keyOf: anId in: aCollection [
 	"the index key of an id of the primary"
-	^ aCollection primaryIndex indexKey: anId
+	^ aCollection index indexKey: anId
 ]
 
 { #category : #accessing }
@@ -27,7 +27,7 @@ SoilIndexIteratorPreviousTest >> person: anId [
 SoilIndexIteratorPreviousTest >> previousKeyTo: anId in: aTransaction [
 	"the id of the entry at or before anId, nil if none"
 	| iterator found |
-	iterator := aTransaction root primaryIndex newIterator.
+	iterator := aTransaction root index newIterator.
 	found := iterator previousKeyCloseTo: (self keyOf: anId in: aTransaction root).
 	^ found ifNotNil: [ (iterator at: found) id ]
 ]
@@ -47,7 +47,7 @@ SoilIndexIteratorPreviousTest >> storeIds: someIds [
 	| tx |
 	tx := soil newTransaction.
 	tx root: (SoilIndexedCollection new
-		primary: ((SoilIndexedDictionary newWithBackend: SoilSkipList) keySize: 8; maxLevel: 16; yourself) selector: #id;
+		index: ((SoilIndexedDictionary newWithBackend: SoilSkipList) keySize: 8; maxLevel: 16; yourself) selector: #id;
 		yourself).
 	someIds do: [ :each | tx root add: (self person: each) ].
 	tx commit
@@ -135,7 +135,7 @@ SoilIndexIteratorPreviousTest >> testAnOlderReaderStillSeesAnEntryRemovedSinceTh
 SoilIndexIteratorPreviousTest >> testReadingBackwardsGoesOnBeforeTheAnsweredEntry [
 	| tx iterator |
 	tx := soil newTransaction.
-	iterator := tx root primaryIndex newIterator.
+	iterator := tx root index newIterator.
 	iterator previousKeyCloseTo: (self keyOf: 'p04' in: tx root).
 	self assert: iterator previous id equals: 'p01'.
 	tx abort

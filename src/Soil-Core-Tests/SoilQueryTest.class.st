@@ -43,7 +43,7 @@ SoilQueryTest >> idsOf: aQuery [
 SoilQueryTest >> newCollectionIndexed: aBoolean [
 	| collection |
 	collection := SoilIndexedCollection new
-		primary: ((SoilIndexedDictionary newWithBackend: SoilSkipList) keySize: 8; maxLevel: 16; yourself) selector: #id;
+		index: ((SoilIndexedDictionary newWithBackend: SoilSkipList) keySize: 8; maxLevel: 16; yourself) selector: #id;
 		yourself.
 	aBoolean ifTrue: [
 		collection

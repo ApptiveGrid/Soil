@@ -11,7 +11,7 @@ Class {
 { #category : #helpers }
 SoilCollectionPrimaryTest >> collectionOn: aDictionary [
 	^ SoilIndexedCollection new
-		primary: aDictionary selector: #id;
+		index: aDictionary selector: #id;
 		yourself
 ]
 
@@ -75,7 +75,7 @@ SoilCollectionPrimaryTest >> testACollectionWithoutDerivedIndexesGoesThroughTheD
 	| tx exportTx bytes importTx importer tx2 copy |
 	tx := soil newTransaction.
 	tx root: (self collectionOn: SoilSkipListDictionary new).
-	tx root primaryIndex keySize: 8; maxLevel: 16.
+	tx root index keySize: 8; maxLevel: 16.
 	self snowflakes do: [ :each | tx root add: (self person: each last: 'Doe') ].
 	tx commit.
 	exportTx := soil newTransaction.
@@ -104,7 +104,7 @@ SoilCollectionPrimaryTest >> testACollectionWithoutDerivedIndexesGoesThroughTheD
 	tx2 := targetSoil newTransaction.
 	copy := tx2 root at: #copy.
 	self assert: (self idsOf: copy values) equals: self snowflakes.
-	self assert: copy primarySelector equals: #id.
+	self assert: copy indexSelector equals: #id.
 	copy add: (self person: 1117294900002 last: 'Roe').
 	self assert: copy values size equals: 5.
 	tx2 abort
@@ -214,7 +214,7 @@ SoilCollectionPrimaryTest >> testThePrimaryAnswersAsADictionaryDoes [
 	tx commit.
 
 	tx2 := soil newTransaction.
-	primary := tx2 root primaryIndex.
+	primary := tx2 root index.
 	self assert: primary size equals: 4.
 	self assert: primary first id equals: self snowflakes first.
 	self assert: primary last id equals: self snowflakes last.
@@ -224,13 +224,13 @@ SoilCollectionPrimaryTest >> testThePrimaryAnswersAsADictionaryDoes [
 ]
 
 { #category : #tests }
-SoilCollectionPrimaryTest >> testThePrimaryOfTheCollectionIsADictionary [
+SoilCollectionPrimaryTest >> testTheIndexOfTheCollectionIsADictionary [
 	| tx |
 	tx := soil newTransaction.
 	tx root: (self collectionOn: (self dictionaryOfKeySize: 8)).
-	self assert: (tx root primaryIndex isKindOf: SoilIndexedDictionary).
-	self assert: tx root primarySelector equals: #id.
+	self assert: (tx root index isKindOf: SoilIndexedDictionary).
+	self assert: tx root indexSelector equals: #id.
 	self assert: tx root primaryKeySize equals: 8.
-	self should: [ tx root primary: (self dictionaryOfKeySize: 8) selector: #other ] raise: SoilUnsupportedError.
+	self should: [ tx root index: (self dictionaryOfKeySize: 8) selector: #other ] raise: SoilUnsupportedError.
 	tx abort
 ]

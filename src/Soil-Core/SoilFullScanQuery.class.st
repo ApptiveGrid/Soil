@@ -32,7 +32,7 @@ SoilFullScanQuery class >> on: aSoilQuery in: aSoilIndexedCollection [
 { #category : #reading }
 SoilFullScanQuery >> count [
 	"how many objects comparison and predicate let through, whatever position, offset and limit say"
-	^ (self primaryQuery
+	^ (self indexQuery
 		predicate: self hitBlock;
 		yourself) count
 ]
@@ -68,7 +68,7 @@ SoilFullScanQuery >> isHit: anObject after: aPosition [
 			^ SoilUnsupportedError signal: 'a position without a value of the property cannot start a query on #' , property asString ].
 		order := self encoding compare: (anObject perform: property) with: aPosition attribute.
 		order = 0 ifFalse: [ ^ order > 0 ] ].
-	^ (collection primaryIndexKeyOf: (anObject perform: collection primarySelector))
+	^ (collection primaryIndexKeyOf: (anObject perform: collection indexSelector))
 		> (collection primaryIndexKeyOf: aPosition primary)
 ]
 
@@ -81,7 +81,7 @@ SoilFullScanQuery >> isHit: anObject before: aPosition [
 			^ SoilUnsupportedError signal: 'a position without a value of the property cannot start a query on #' , property asString ].
 		order := self encoding compare: (anObject perform: property) with: aPosition attribute.
 		order = 0 ifFalse: [ ^ order < 0 ] ].
-	^ (collection primaryIndexKeyOf: (anObject perform: collection primarySelector))
+	^ (collection primaryIndexKeyOf: (anObject perform: collection indexSelector))
 		< (collection primaryIndexKeyOf: aPosition primary)
 ]
 
@@ -101,19 +101,19 @@ SoilFullScanQuery >> iterator [
 { #category : #private }
 SoilFullScanQuery >> orderOf: anObject before: another [
 	"whether anObject comes before another: by the property through the encoding, then by the primary key"
-	| property primarySelector order |
+	| property indexSelector order |
 	property := query property.
-	primarySelector := collection primarySelector.
+	indexSelector := collection indexSelector.
 	order := self encoding compare: (anObject perform: property) with: (another perform: property).
 	order = 0 ifFalse: [ ^ order < 0 ].
-	^ (collection primaryIndexKeyOf: (anObject perform: primarySelector))
-		< (collection primaryIndexKeyOf: (another perform: primarySelector))
+	^ (collection primaryIndexKeyOf: (anObject perform: indexSelector))
+		< (collection primaryIndexKeyOf: (another perform: indexSelector))
 ]
 
 { #category : #private }
-SoilFullScanQuery >> primaryQuery [
+SoilFullScanQuery >> indexQuery [
 	"an index query over the whole primary"
-	^ collection primaryQuery
+	^ collection indexQuery
 ]
 
 { #category : #private }
@@ -126,7 +126,7 @@ SoilFullScanQuery >> setQuery: aSoilQuery collection: aSoilIndexedCollection [
 SoilFullScanQuery >> sortedIterator [
 	"reads every hit, sorts, then drops what is before the position and applies offset and limit"
 	| hits sorted |
-	hits := (self primaryQuery
+	hits := (self indexQuery
 		predicate: self hitBlock;
 		yourself) iterator upToEnd.
 	sorted := hits asArray sort: [ :one :other | self orderOf: one before: other ].
@@ -147,7 +147,7 @@ SoilFullScanQuery >> sortedIterator [
 SoilFullScanQuery >> unsortedIterator [
 	"the primary in its own order, which is the one asked for"
 	| indexQuery |
-	indexQuery := self primaryQuery
+	indexQuery := self indexQuery
 		predicate: self hitBlock;
 		offset: query offset;
 		limit: query limit;
