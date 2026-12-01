@@ -67,9 +67,8 @@ SoilIndexedCollection >> addIndex: anIndex [
 		"not a root yet, so it holds no element and has nothing to build"
 		indexes add: anIndex.
 		^ anIndex ].
-	entries := OrderedCollection new.
 	elementIds := Set new.
-	self buildEntriesOf: anIndex into: entries elementIds: elementIds.
+	entries := self entriesOf: anIndex elementIds: elementIds.
 	transaction makeRoot: anIndex.
 	entries do: [ :each | anIndex addKey: each key objectId: each value ].
 	indexes add: anIndex.
@@ -112,6 +111,7 @@ SoilIndexedCollection >> primary: anIndex [
 	"the unique index that holds every element under its primary key"
 	anIndex isUnique ifFalse: [ ^ SoilUnsupportedError signal: 'the primary index has to be unique' ].
 	primaryIndex ifNotNil: [ ^ SoilUnsupportedError signal: 'the primary index is set already' ].
+	anIndex bePrimary.
 	primaryIndex := anIndex.
 	^ anIndex
 ]
@@ -125,6 +125,17 @@ SoilIndexedCollection >> primaryIndex [
 SoilIndexedCollection >> query [
 	"a new query for the elements of this collection, described in values, see SoilQuery"
 	^ SoilQuery on: self
+]
+
+{ #category : #importing }
+SoilIndexedCollection >> rebuildDerivedIndexes [
+	"fills the derived indexes from the primary, as #addIndex: does for a new one. For a collection
+	that was imported: its derived indexes are there, empty, because a graph export carries the
+	entries of the primary and only the definition of the others. Every key is built before anything
+	is written, one index after the other"
+	indexes do: [ :each |
+		(self entriesOf: each elementIds: Set new) do: [ :entry |
+			each addKey: entry key objectId: entry value ] ]
 ]
 
 { #category : #private }
@@ -199,6 +210,14 @@ SoilIndexedCollection >> committedCopyOf: anObjectId [
 	^ (transaction recordWithId: anObjectId)
 		transaction: transaction;
 		materializeObjectUsing: transaction newMaterializer
+]
+
+{ #category : #private }
+SoilIndexedCollection >> entriesOf: anIndex elementIds: someIds [
+	| entries |
+	entries := OrderedCollection new.
+	self buildEntriesOf: anIndex into: entries elementIds: someIds.
+	^ entries
 ]
 
 { #category : #private }

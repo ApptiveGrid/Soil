@@ -143,6 +143,13 @@ SoilIndexedDictionary >> id: aString [
 	id := aString
 ]
 
+{ #category : #testing }
+SoilIndexedDictionary >> importedIndexHasUniqueKeys [
+	"a graph import leaves the header of the index of a dictionary as a new index has it, nil says
+	so. An index that is part of something else says what it needs, see SoilDerivedIndex"
+	^ nil
+]
+
 { #category : #accessing }
 SoilIndexedDictionary >> index [
 	"connected on first use, not when the dictionary is materialized. Materializing a
