@@ -39,6 +39,15 @@ SoilIndexedDictionary class >> soilTransientInstVars [
 	^ #( index segment dirty transaction )
 ]
 
+{ #category : #visiting }
+SoilIndexedDictionary >> acceptSoil: aSoilVisitor [
+	"a graph export carries a dictionary on a SoilSkipList and refuses one on a BTree, as it does for the
+	deprecated subclasses SoilSkipListDictionary and SoilBTreeDictionary"
+	^ self index isBTree
+		ifTrue: [ aSoilVisitor visitBTreeDictionary: self ]
+		ifFalse: [ aSoilVisitor visitSkipListDictionary: self ]
+]
+
 { #category : #accessing }
 SoilIndexedDictionary >> at: key [ 
 	^ self 
@@ -141,6 +150,13 @@ SoilIndexedDictionary >> id: aString [
 	index ifNotNil: [
 		SoilUnsupportedError signal: 'the index of this dictionary is connected already' ].
 	id := aString
+]
+
+{ #category : #testing }
+SoilIndexedDictionary >> importedIndexHasUniqueKeys [
+	"a graph import leaves the header of the index of a dictionary as a new index has it, nil says
+	so. An index that is part of something else says what it needs, see SoilDerivedIndex"
+	^ nil
 ]
 
 { #category : #accessing }
