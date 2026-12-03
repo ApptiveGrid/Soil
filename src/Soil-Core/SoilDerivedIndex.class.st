@@ -15,6 +15,13 @@ collection of values, not one, and an element has one entry for each of them, ke
 the primary key of the element. The collection may be empty, the element has no entry then. Equal
 values are one entry. A string or a byte array is no collection of values, it is refused, as is nil.
 Only a non-unique index can be multi key.
+
+A derived index that is added with SoilIndexedCollection>>#addIndexInBackground: is built in portions while the
+collection is written to, see there. Until the last portion it is building, #isBuilding: the writers of the collection
+keep it up to date, but it is not read, and a query on its property is a full scan. #buildPosition, the primary key
+of the last element of the portions so far, and the state are part of the record of this index, not of the record of the
+collection: a portion writes them in the commit of its entries. An index that was written before there was a state
+is complete.
 "
 Class {
 	#name : #SoilDerivedIndex,
@@ -26,7 +33,9 @@ Class {
 		'layout',
 		'segment',
 		'transaction',
-		'multiKey'
+		'multiKey',
+		'buildState',
+		'buildPosition'
 	],
 	#category : #'Soil-Core-Index-Common'
 }
@@ -114,6 +123,24 @@ SoilDerivedIndex >> at: aValue ifAbsent: aBlock [
 ]
 
 { #category : #initialization }
+SoilDerivedIndex >> beBuilding [
+	"the index is built in portions and not read until the last one, see SoilIndexedCollection>>#addIndexInBackground:.
+	Only for an index that is not unique, the build cannot see a value that is held twice before it has
+	reached it"
+	self isUnique ifTrue: [
+		^ SoilUnsupportedError signal: 'derived index on #' , selector asString , ': a unique index is not built in the background' ].
+	buildState := #building.
+	buildPosition := nil
+]
+
+{ #category : #initialization }
+SoilDerivedIndex >> beComplete [
+	"the index holds an entry for every element, the build is done"
+	buildState := #complete.
+	buildPosition := nil
+]
+
+{ #category : #initialization }
 SoilDerivedIndex >> beMultiKey [
 	"the selector answers a collection of values and the element has an entry for each of them. Only
 	for an index that is not unique, a unique index with several keys per element is not supported"
@@ -131,6 +158,18 @@ SoilDerivedIndex >> beUnique [
 		keySize: layout keySize
 		unique: true
 		primaryKeySize: layout primaryKeySize
+]
+
+{ #category : #accessing }
+SoilDerivedIndex >> buildPosition [
+	"the primary key of the last element the portions of the build have gone through, as the bytes of its
+	whole key size; nil when the build has not begun or is not running"
+	^ buildPosition
+]
+
+{ #category : #accessing }
+SoilDerivedIndex >> buildPosition: aByteArray [
+	buildPosition := aByteArray
 ]
 
 { #category : #initialization }
@@ -216,6 +255,13 @@ SoilDerivedIndex >> isPresentOnDisk [
 SoilDerivedIndex >> find: aValue [
 	"all objects whose attribute is aValue, in the order of their primary keys"
 	^ (self queryFor: aValue) iterator upToEnd
+]
+
+{ #category : #testing }
+SoilDerivedIndex >> isBuilding [
+	"whether the index is built in portions and not complete yet. It is maintained by the writers but nobody
+	reads it. Nil for an index that was written before there were states, which is complete"
+	^ buildState == #building
 ]
 
 { #category : #testing }
