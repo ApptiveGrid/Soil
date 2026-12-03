@@ -22,14 +22,15 @@ Class {
 		'transaction',
 		'index',
 		'indexSelector',
-		'derivedIndexes'
+		'derivedIndexes',
+		'keyMemo'
 	],
 	#category : #'Soil-Core-Index-Common'
 }
 
 { #category : #accessing }
 SoilIndexedCollection class >> soilTransientInstVars [
-	^ #( transaction )
+	^ #( transaction keyMemo )
 ]
 
 { #category : #adding }
@@ -45,8 +46,9 @@ SoilIndexedCollection >> add: anObject [
 	derivedIndexes with: keys do: [ :each :key |
 		each isUnique ifTrue: [ each assertFreeKey: key of: anObject ] ].
 	objectId := index at: value put: anObject.
+	self noteKey: (self primaryIndexKeyOf: value) objectId: objectId in: index.
 	derivedIndexes with: keys do: [ :each :key |
-		each addKey: key objectId: objectId ].
+		self addKey: key objectId: objectId to: each ].
 	^ anObject
 ]
 
@@ -72,10 +74,18 @@ SoilIndexedCollection >> addIndex: anIndex [
 	elementIds := Set new.
 	entries := self entriesOf: anIndex elementIds: elementIds.
 	transaction makeRoot: anIndex.
-	entries do: [ :each | anIndex addKey: each key objectId: each value ].
+	entries do: [ :each | self addKey: each key objectId: each value to: anIndex ].
 	derivedIndexes add: anIndex.
 	transaction addCommitValidation: (SoilIndexRebuildCheck indexId: index id elementIds: elementIds).
 	^ anIndex
+]
+
+{ #category : #private }
+SoilIndexedCollection >> addKey: aKey objectId: anObjectId to: anIndex [
+	"writes the entry to a derived index and remembers its key, see #keyMemo. This is the only place
+	the collection adds a key to a derived index"
+	anIndex addKey: aKey objectId: anObjectId.
+	self noteKey: (anIndex indexKey: aKey) objectId: anObjectId in: anIndex
 ]
 
 { #category : #private }
@@ -149,6 +159,18 @@ SoilIndexedCollection >> initialize [
 ]
 
 { #category : #private }
+SoilIndexedCollection >> keyMemo [
+	"what the collection remembers of the keys it added in this transaction, see
+	SoilCollectionKeyMemo. It belongs to the journal of the transaction: another journal, which a
+	commit that continues the transaction starts, has not got what the memo holds, so the memo
+	is made again. The entries a journal holds when the memo is made are taken from it, in their order"
+	| journal |
+	journal := transaction journal.
+	(keyMemo notNil and: [ keyMemo journal == journal ]) ifTrue: [ ^ keyMemo ].
+	^ keyMemo := self newKeyMemoFor: journal
+]
+
+{ #category : #private }
 SoilIndexedCollection >> primaryIndexKeyOf: aValue [
 	"the number the primary orders aValue by, the key of a dictionary. A value it cannot take is
 	an error that names the collection's primary key"
@@ -196,7 +218,7 @@ SoilIndexedCollection >> rebuildDerivedIndexes [
 	anything is written to it"
 	derivedIndexes do: [ :each |
 		(self entriesOf: each elementIds: Set new) do: [ :entry |
-			each addKey: entry key objectId: entry value ] ]
+			self addKey: entry key objectId: entry value to: each ] ]
 ]
 
 { #category : #private }
@@ -298,18 +320,22 @@ SoilIndexedCollection >> holdsPrimaryKey: aKey objectId: anObjectId [
 ]
 
 { #category : #private }
-SoilIndexedCollection >> journalKeyIn: anIndex of: anObjectId [
-	"the key of the last entry this transaction added to anIndex for the element, or nil. A
-	new element has no object id yet and every new object has the same, so it is told apart
-	by the identity of its object id, the instance the entries were made with"
-	^ (transaction journal entries reverse
-		detect: [ :each |
-			(each isKindOf: SoilAddKeyEntry) and: [
-				each id = anIndex id and: [
-					each value == anObjectId or: [
-						anObjectId isInitialized and: [ each value = anObjectId ] ] ] ] ]
-		ifNone: [ nil ])
-		ifNotNil: [ :entry | entry key ]
+SoilIndexedCollection >> newKeyMemoFor: aJournal [
+	"a memo for the entries aJournal holds, the last add of a key for an index and an element wins"
+	| memo ids |
+	memo := SoilCollectionKeyMemo journal: aJournal.
+	ids := ({ index } , derivedIndexes) collect: [ :each | each id ].
+	aJournal entries do: [ :each |
+		((each isKindOf: SoilAddKeyEntry) and: [ ids includes: each id ]) ifTrue: [
+			memo at: each id objectId: each value put: each key ] ].
+	^ memo
+]
+
+{ #category : #private }
+SoilIndexedCollection >> noteKey: aKey objectId: anObjectId in: anIndex [
+	"the entry that was just added to anIndex, aKey as the journal holds it"
+	transaction ifNil: [ ^ self ].
+	self keyMemo at: anIndex id objectId: anObjectId put: aKey
 ]
 
 { #category : #private }
@@ -322,14 +348,15 @@ SoilIndexedCollection >> objectIdOf: anObject [
 
 { #category : #private }
 SoilIndexedCollection >> oldKeysOf: anObject objectId: anObjectId [
-	"the key every index holds the element under: for each index the key of its last entry in
-	the journal of the transaction, else the key from the committed version of the object. nil
-	where there is none, an element that is not in the database and has no entry. A collection
-	of keys per index is what several keys per element will make of it"
-	| copy |
+	"the key every index holds the element under: for each index the key of its last entry
+	this transaction added, which the memo holds, else the key from the committed version of the
+	object. nil where there is none, an element that is not in the database and has no entry. A
+	collection of keys per index is what several keys per element will make of it"
+	| copy memo |
+	memo := self keyMemo.
 	^ ({ index } , derivedIndexes) collect: [ :each |
 		anObjectId ifNotNil: [
-			(self journalKeyIn: each of: anObjectId) ifNil: [
+			memo at: each id objectId: anObjectId ifAbsent: [
 				anObjectId isInitialized ifTrue: [
 					copy ifNil: [ copy := self committedCopyOf: anObjectId ].
 					self committedKeyIn: each of: copy ] ] ] ]
@@ -407,10 +434,10 @@ SoilIndexedCollection >> update: anObject [
 		each isUnique ifTrue: [ each assertFreeKey: (newKeys at: i) of: anObject ] ].
 	newPrimaryKey = oldPrimaryKey ifFalse: [
 		index removeKey: oldPrimaryKey.
-		index at: value put: anObject ].
+		self noteKey: newPrimaryKey objectId: (index at: value put: anObject) in: index ].
 	changed do: [ :i |
 		(derivedIndexes at: i) removeKey: (oldKeys at: i).
-		(derivedIndexes at: i) addKey: (newKeys at: i) objectId: objectId ].
+		self addKey: (newKeys at: i) objectId: objectId to: (derivedIndexes at: i) ].
 	^ anObject
 ]
 
