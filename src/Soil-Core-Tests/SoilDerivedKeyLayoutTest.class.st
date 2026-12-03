@@ -15,11 +15,6 @@ SoilDerivedKeyLayoutTest >> nonUnique [
 	^ SoilDerivedKeyLayout keySize: 16 unique: false primaryKeySize: 8
 ]
 
-{ #category : #helpers }
-SoilDerivedKeyLayoutTest >> unique [
-	^ SoilDerivedKeyLayout keySize: 8 unique: true primaryKeySize: 8
-]
-
 { #category : #tests }
 SoilDerivedKeyLayoutTest >> testAKeyFillsTheWholeKeySize [
 	self assert: (self nonUnique keyFor: 'a' primaryKey: #[0 0 0 0 0 0 0 2]) size equals: 16.
@@ -34,10 +29,29 @@ SoilDerivedKeyLayoutTest >> testAttributeIsLeftAlignedAndThePrimaryKeyFollows [
 ]
 
 { #category : #tests }
+SoilDerivedKeyLayoutTest >> testAttributeSizeIsKeySizeMinusPrimaryKeySize [
+	self
+		assert: (SoilDerivedKeyLayout keySize: 16 unique: false primaryKeySize: 10) attributeSize
+		equals: 6.
+	self
+		assert: (SoilDerivedKeyLayout keySize: 16 unique: true primaryKeySize: 10) attributeSize
+		equals: 16
+]
+
+{ #category : #tests }
 SoilDerivedKeyLayoutTest >> testByteArrayIsLeftAligned [
 	self
 		assert: (self unique keyFor: #[5 6] primaryKey: #[0 0 0 0 0 0 0 1])
 		equals: #[5 6 0 0 0 0 0 0]
+]
+
+{ #category : #tests }
+SoilDerivedKeyLayoutTest >> testEqualAttributesOrderByPrimaryKey [
+	| layout low high |
+	layout := self nonUnique.
+	low := (layout keyFor: 'x' primaryKey: #[0 0 0 0 0 0 0 1]) asIndexKeyOfSize: 16.
+	high := (layout keyFor: 'x' primaryKey: #[0 0 0 0 0 0 1 0]) asIndexKeyOfSize: 16.
+	self assert: low < high
 ]
 
 { #category : #tests }
@@ -54,11 +68,6 @@ SoilDerivedKeyLayoutTest >> testIntegersOrderNumerically [
 	self assert: (self keyOf: 9 in: layout) < (self keyOf: 10 in: layout).
 	self assert: (self keyOf: 255 in: layout) < (self keyOf: 256 in: layout).
 	self assert: (self keyOf: 0 in: layout) < (self keyOf: 1 in: layout)
-]
-
-{ #category : #tests }
-SoilDerivedKeyLayoutTest >> testKeyOfNilIsAnError [
-	self should: [ self nonUnique keyFor: nil primaryKey: #[0 0 0 0 0 0 0 1] ] raise: SoilUnsupportedError
 ]
 
 { #category : #tests }
@@ -82,13 +91,6 @@ SoilDerivedKeyLayoutTest >> testKeyOfANegativeNumberIsAnError [
 ]
 
 { #category : #tests }
-SoilDerivedKeyLayoutTest >> testKeyOfAWideStringIsAnError [
-	self
-		should: [ self nonUnique keyFor: (WideString with: (Character value: 8364)) primaryKey: #[0 0 0 0 0 0 0 1] ]
-		raise: SoilUnsupportedError
-]
-
-{ #category : #tests }
 SoilDerivedKeyLayoutTest >> testKeyOfATooLongIntegerIsAnError [
 	"the attribute part of a non-unique layout of key size 16 is 8 bytes"
 	self should: [ self nonUnique keyFor: (256 raisedTo: 8) primaryKey: #[0 0 0 0 0 0 0 1] ] raise: SoilUnsupportedError.
@@ -102,16 +104,34 @@ SoilDerivedKeyLayoutTest >> testKeyOfATooLongStringIsAnErrorAndIsNotCutOff [
 ]
 
 { #category : #tests }
+SoilDerivedKeyLayoutTest >> testKeyOfAWideStringIsAnError [
+	self
+		should: [ self nonUnique keyFor: (WideString with: (Character value: 8364)) primaryKey: #[0 0 0 0 0 0 0 1] ]
+		raise: SoilUnsupportedError
+]
+
+{ #category : #tests }
+SoilDerivedKeyLayoutTest >> testKeyOfNilIsAnError [
+	self should: [ self nonUnique keyFor: nil primaryKey: #[0 0 0 0 0 0 0 1] ] raise: SoilUnsupportedError
+]
+
+{ #category : #tests }
+SoilDerivedKeyLayoutTest >> testNoRoomForAnAttributeBeforeThePrimaryKeyIsAnError [
+	self
+		should: [ SoilDerivedKeyLayout keySize: 10 unique: false primaryKeySize: 10 ]
+		raise: SoilUnsupportedError
+]
+
+{ #category : #tests }
 SoilDerivedKeyLayoutTest >> testNonUniqueNeedsRoomForAnAttribute [
 	self should: [ SoilDerivedKeyLayout keySize: 8 unique: false primaryKeySize: 8 ] raise: SoilUnsupportedError
 ]
 
 { #category : #tests }
-SoilDerivedKeyLayoutTest >> testRangeOfNonUniqueSpansPrimaryKeyZeroToAllOnes [
-	| range |
-	range := self nonUnique rangeFor: 'ab'.
-	self assert: range firstKey equals: #[97 98 0 0 0 0 0 0 0 0 0 0 0 0 0 0].
-	self assert: range lastKey equals: #[97 98 0 0 0 0 0 0 255 255 255 255 255 255 255 255]
+SoilDerivedKeyLayoutTest >> testPrimaryKeyOfTheWrongSizeIsAnError [
+	self
+		should: [ self nonUnique keyFor: 'a' primaryKey: #[1 2 3] ]
+		raise: SoilUnsupportedError
 ]
 
 { #category : #tests }
@@ -123,6 +143,14 @@ SoilDerivedKeyLayoutTest >> testRangeIncludesKeysOfTheSameValueOnly [
 	self deny: (range includesKey: (self keyOf: 'aa' in: layout)).
 	self deny: (range includesKey: (self keyOf: 'abc' in: layout)).
 	self deny: (range includesKey: (self keyOf: 'b' in: layout))
+]
+
+{ #category : #tests }
+SoilDerivedKeyLayoutTest >> testRangeOfNonUniqueSpansPrimaryKeyZeroToAllOnes [
+	| range |
+	range := self nonUnique rangeFor: 'ab'.
+	self assert: range firstKey equals: #[97 98 0 0 0 0 0 0 0 0 0 0 0 0 0 0].
+	self assert: range lastKey equals: #[97 98 0 0 0 0 0 0 255 255 255 255 255 255 255 255]
 ]
 
 { #category : #tests }
@@ -149,35 +177,7 @@ SoilDerivedKeyLayoutTest >> testSymbolIsEncodedLikeAString [
 		equals: (self unique keyFor: 'ab' primaryKey: #[0 0 0 0 0 0 0 1])
 ]
 
-{ #category : #tests }
-SoilDerivedKeyLayoutTest >> testAttributeSizeIsKeySizeMinusPrimaryKeySize [
-	self
-		assert: (SoilDerivedKeyLayout keySize: 16 unique: false primaryKeySize: 10) attributeSize
-		equals: 6.
-	self
-		assert: (SoilDerivedKeyLayout keySize: 16 unique: true primaryKeySize: 10) attributeSize
-		equals: 16
-]
-
-{ #category : #tests }
-SoilDerivedKeyLayoutTest >> testPrimaryKeyOfTheWrongSizeIsAnError [
-	self
-		should: [ self nonUnique keyFor: 'a' primaryKey: #[1 2 3] ]
-		raise: SoilUnsupportedError
-]
-
-{ #category : #tests }
-SoilDerivedKeyLayoutTest >> testNoRoomForAnAttributeBeforeThePrimaryKeyIsAnError [
-	self
-		should: [ SoilDerivedKeyLayout keySize: 10 unique: false primaryKeySize: 10 ]
-		raise: SoilUnsupportedError
-]
-
-{ #category : #tests }
-SoilDerivedKeyLayoutTest >> testEqualAttributesOrderByPrimaryKey [
-	| layout low high |
-	layout := self nonUnique.
-	low := (layout keyFor: 'x' primaryKey: #[0 0 0 0 0 0 0 1]) asIndexKeyOfSize: 16.
-	high := (layout keyFor: 'x' primaryKey: #[0 0 0 0 0 0 1 0]) asIndexKeyOfSize: 16.
-	self assert: low < high
+{ #category : #helpers }
+SoilDerivedKeyLayoutTest >> unique [
+	^ SoilDerivedKeyLayout keySize: 8 unique: true primaryKeySize: 8
 ]

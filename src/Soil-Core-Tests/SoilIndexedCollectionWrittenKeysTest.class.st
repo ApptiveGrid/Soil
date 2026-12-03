@@ -206,45 +206,6 @@ SoilIndexedCollectionWrittenKeysTest >> testChangedRemovedAndAddedAgain [
 ]
 
 { #category : #tests }
-SoilIndexedCollectionWrittenKeysTest >> testUnchangedCommittedElementHasNoWrittenKey [
-	| tx person collection |
-	self committedCollectionWith: { self newPersonNamed: 'John' surname: 'Doe' id: 'p1' }.
-
-	tx := soil newTransaction.
-	person := self personIn: tx id: 'p1'.
-	collection := tx root.
-	self assertWrittenKeysMatchJournalFor: person in: tx.
-	collection update: person.
-	self assertWrittenKeysMatchJournalFor: person in: tx.
-	self
-		assert: (collection writtenKeys at: (collection indexFor: #lastName) id objectId: (collection objectIdOf: person) ifAbsent: [ nil ])
-		equals: nil.
-	tx abort
-]
-
-{ #category : #tests }
-SoilIndexedCollectionWrittenKeysTest >> testWrittenKeysAreMadeAgainFromAJournalThatHoldsEntries [
-	| tx person |
-	self committedCollectionWith: { self newPersonNamed: 'John' surname: 'Doe' id: 'p1' }.
-
-	tx := soil newTransaction.
-	person := self personIn: tx id: 'p1'.
-	person lastName: 'Roe'.
-	tx root update: person.
-	person lastName: 'Poe'.
-	tx root update: person.
-	"another instance of the collection in the same transaction, or written keys that were lost"
-	tx root instVarNamed: #writtenKeys put: nil.
-	self assertWrittenKeysMatchJournalFor: person in: tx.
-	person lastName: 'Qoe'.
-	tx root update: person.
-	self assertWrittenKeysMatchJournalFor: person in: tx.
-	self assert: (self idsFound: 'Qoe' in: tx by: #lastName) equals: #( 'p1' ).
-	self assert: (self idsFound: 'Poe' in: tx by: #lastName) isEmpty.
-	tx abort
-]
-
-{ #category : #tests }
 SoilIndexedCollectionWrittenKeysTest >> testNewElementChangedTwice [
 	| tx tx2 person |
 	tx := soil newTransaction.
@@ -325,6 +286,45 @@ SoilIndexedCollectionWrittenKeysTest >> testTwoNewElementsWithTheSameAttribute [
 	self assert: (self idsFound: 'Doe' in: tx2 by: #lastName) equals: #( 'p1' ).
 	self assert: (self idsFound: 'Roe' in: tx2 by: #lastName) equals: #( 'p2' ).
 	tx2 abort
+]
+
+{ #category : #tests }
+SoilIndexedCollectionWrittenKeysTest >> testUnchangedCommittedElementHasNoWrittenKey [
+	| tx person collection |
+	self committedCollectionWith: { self newPersonNamed: 'John' surname: 'Doe' id: 'p1' }.
+
+	tx := soil newTransaction.
+	person := self personIn: tx id: 'p1'.
+	collection := tx root.
+	self assertWrittenKeysMatchJournalFor: person in: tx.
+	collection update: person.
+	self assertWrittenKeysMatchJournalFor: person in: tx.
+	self
+		assert: (collection writtenKeys at: (collection indexFor: #lastName) id objectId: (collection objectIdOf: person) ifAbsent: [ nil ])
+		equals: nil.
+	tx abort
+]
+
+{ #category : #tests }
+SoilIndexedCollectionWrittenKeysTest >> testWrittenKeysAreMadeAgainFromAJournalThatHoldsEntries [
+	| tx person |
+	self committedCollectionWith: { self newPersonNamed: 'John' surname: 'Doe' id: 'p1' }.
+
+	tx := soil newTransaction.
+	person := self personIn: tx id: 'p1'.
+	person lastName: 'Roe'.
+	tx root update: person.
+	person lastName: 'Poe'.
+	tx root update: person.
+	"another instance of the collection in the same transaction, or written keys that were lost"
+	tx root instVarNamed: #writtenKeys put: nil.
+	self assertWrittenKeysMatchJournalFor: person in: tx.
+	person lastName: 'Qoe'.
+	tx root update: person.
+	self assertWrittenKeysMatchJournalFor: person in: tx.
+	self assert: (self idsFound: 'Qoe' in: tx by: #lastName) equals: #( 'p1' ).
+	self assert: (self idsFound: 'Poe' in: tx by: #lastName) isEmpty.
+	tx abort
 ]
 
 { #category : #tests }

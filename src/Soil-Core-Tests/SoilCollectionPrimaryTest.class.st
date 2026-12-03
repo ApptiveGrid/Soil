@@ -206,6 +206,18 @@ SoilCollectionPrimaryTest >> testTheDerivedKeysCarryThePrimaryKeyAsBytes [
 ]
 
 { #category : #tests }
+SoilCollectionPrimaryTest >> testTheIndexOfTheCollectionIsADictionary [
+	| tx |
+	tx := soil newTransaction.
+	tx root: (self collectionOn: (self dictionaryOfKeySize: 8)).
+	self assert: (tx root index isKindOf: SoilIndexedDictionary).
+	self assert: tx root indexSelector equals: #id.
+	self assert: tx root primaryKeySize equals: 8.
+	self should: [ tx root index: (self dictionaryOfKeySize: 8) selector: #other ] raise: SoilUnsupportedError.
+	tx abort
+]
+
+{ #category : #tests }
 SoilCollectionPrimaryTest >> testThePrimaryAnswersAsADictionaryDoes [
 	| tx tx2 primary |
 	tx := soil newTransaction.
@@ -221,16 +233,4 @@ SoilCollectionPrimaryTest >> testThePrimaryAnswersAsADictionaryDoes [
 	self assert: (self idsOf: (primary first: 2)) equals: (self snowflakes first: 2).
 	self assert: (primary atIndex: 3) id equals: (self snowflakes at: 3).
 	tx2 abort
-]
-
-{ #category : #tests }
-SoilCollectionPrimaryTest >> testTheIndexOfTheCollectionIsADictionary [
-	| tx |
-	tx := soil newTransaction.
-	tx root: (self collectionOn: (self dictionaryOfKeySize: 8)).
-	self assert: (tx root index isKindOf: SoilIndexedDictionary).
-	self assert: tx root indexSelector equals: #id.
-	self assert: tx root primaryKeySize equals: 8.
-	self should: [ tx root index: (self dictionaryOfKeySize: 8) selector: #other ] raise: SoilUnsupportedError.
-	tx abort
 ]

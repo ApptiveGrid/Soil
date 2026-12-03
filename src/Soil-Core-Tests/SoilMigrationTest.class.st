@@ -39,6 +39,11 @@ SoilMigrationTest >> createMigrationClassVariableLayout [
 		package: self class package name) install
 ]
 
+{ #category : #accessing }
+SoilMigrationTest >> path [ 
+	^ 'soil-tests'
+]
+
 { #category : #helpers }
 SoilMigrationTest >> replaceMigrationClassWith: aBlock [
 	"Changing a class between a pointer and a bits layout while it has instances
@@ -51,11 +56,6 @@ SoilMigrationTest >> replaceMigrationClassWith: aBlock [
 	migrationClass := aBlock value.
 	soil := Soil path: self path.
 	soil open
-]
-
-{ #category : #accessing }
-SoilMigrationTest >> path [ 
-	^ 'soil-tests'
 ]
 
 { #category : #running }

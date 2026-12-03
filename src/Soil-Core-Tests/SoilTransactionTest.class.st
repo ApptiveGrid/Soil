@@ -58,25 +58,6 @@ SoilTransactionTest >> testARecordThatCannotBeReadIsSaidAsSoils [
 ]
 
 { #category : #tests }
-SoilTransactionTest >> testWhatSoilSaysOnAReadPassesAsItIs [
-	"an object id that was never handed out is answered by Soil itself, and that answer
-	is not turned into an unreadable record. Nor is a layout that cannot be migrated: see
-	SoilMigrationTest, which waits for SoilLayoutMigrationError"
-
-	| tx error |
-	tx := soil newTransaction.
-	tx root: Object new.
-	tx commit.
-
-	tx := soil newTransaction.
-	error := [ tx objectWithId: (SoilObjectId segment: 1 index: 0). nil ]
-		on: SoilError
-		do: [ :each | each ].
-	tx abort.
-	self assert: error class equals: SoilIndexOutOfRange
-]
-
-{ #category : #tests }
 SoilTransactionTest >> testAddSameObjectIdTwice [
 	| tx |
 	tx := SoilTransaction new.
@@ -259,4 +240,23 @@ SoilTransactionTest >> testTwoRootsWithMakeRoot [
 	tx makeRoot: obj1.
 	tx makeRoot: obj2.
 	self assert: tx commitStrategy records size equals: 2
+]
+
+{ #category : #tests }
+SoilTransactionTest >> testWhatSoilSaysOnAReadPassesAsItIs [
+	"an object id that was never handed out is answered by Soil itself, and that answer
+	is not turned into an unreadable record. Nor is a layout that cannot be migrated: see
+	SoilMigrationTest, which waits for SoilLayoutMigrationError"
+
+	| tx error |
+	tx := soil newTransaction.
+	tx root: Object new.
+	tx commit.
+
+	tx := soil newTransaction.
+	error := [ tx objectWithId: (SoilObjectId segment: 1 index: 0). nil ]
+		on: SoilError
+		do: [ :each | each ].
+	tx abort.
+	self assert: error class equals: SoilIndexOutOfRange
 ]

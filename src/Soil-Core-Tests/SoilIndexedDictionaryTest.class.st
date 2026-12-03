@@ -80,6 +80,27 @@ SoilIndexedDictionaryTest >> testAKeyAddedAfterAReaderStartedIsNotIteratedByIt [
 ]
 
 { #category : #tests }
+SoilIndexedDictionaryTest >> testAKeyOverwrittenTwiceKeepsItsValueForAnOlderReader [
+	"a reader goes back through every overwrite committed after it started, not only the
+	last one. Going back one step it got the value in between, which did not exist yet
+	when the reader started"
+	| tx reader |
+	tx := soil newTransaction.
+	tx root: dict.
+	dict at: #foo put: #one.
+	tx commit.
+	reader := soil newTransaction.
+	tx := soil newTransaction.
+	tx root at: #foo put: #two.
+	tx commit.
+	tx := soil newTransaction.
+	tx root at: #foo put: #three.
+	tx commit.
+	[ self assert: (reader root at: #foo) equals: #one ]
+		ensure: [ reader abort ]
+]
+
+{ #category : #tests }
 SoilIndexedDictionaryTest >> testAReaderGoesBackFurtherThanTheJournalsKeptInMemory [
 	"a reader restores a key from the journals of every commit since it started. Only
 	the last of them are kept in memory, the others are read from the fragment files -
@@ -99,27 +120,6 @@ SoilIndexedDictionaryTest >> testAReaderGoesBackFurtherThanTheJournalsKeptInMemo
 		tx commit ].
 	[ self assert: (reader root at: #foo) equals: #one.
 	  self assert: (reader root at: #k1 ifAbsent: [ #absent ]) equals: #absent ]
-		ensure: [ reader abort ]
-]
-
-{ #category : #tests }
-SoilIndexedDictionaryTest >> testAKeyOverwrittenTwiceKeepsItsValueForAnOlderReader [
-	"a reader goes back through every overwrite committed after it started, not only the
-	last one. Going back one step it got the value in between, which did not exist yet
-	when the reader started"
-	| tx reader |
-	tx := soil newTransaction.
-	tx root: dict.
-	dict at: #foo put: #one.
-	tx commit.
-	reader := soil newTransaction.
-	tx := soil newTransaction.
-	tx root at: #foo put: #two.
-	tx commit.
-	tx := soil newTransaction.
-	tx root at: #foo put: #three.
-	tx commit.
-	[ self assert: (reader root at: #foo) equals: #one ]
 		ensure: [ reader abort ]
 ]
 
@@ -261,93 +261,6 @@ SoilIndexedDictionaryTest >> testAddAndRemoveExistingList [
 	self assert: (tx3 root at: #foo ifAbsent: [ nil ]) equals: nil.
 	self assert: tx3 root size equals: 0
 
-]
-
-{ #category : #tests }
-SoilIndexedDictionaryTest >> testMoveKey [
-	| tx tx2 |
-	tx := soil newTransaction.
-	tx root: dict.
-	dict at: 'key1' put: (OrderedCollection with: 'payload').
-	tx commit.
-
-	tx2 := soil newTransaction.
-	tx2 root moveKey: 'key1' to: 'key2'.
-	tx2 commit.
-
-	tx := soil newTransaction.
-	self assert: (tx root at: 'key2') first equals: 'payload'.
-	self assert: (tx root at: 'key1' ifAbsent: [ nil ]) isNil.
-	tx abort
-]
-
-{ #category : #tests }
-SoilIndexedDictionaryTest >> testMoveKeyDoesNotMaterializeTheValue [
-	"This is why the move exists as one operation: #removeKey: followed by #at:put: would
-	resolve the proxy and read the object from disk, a move only carries its SoilObjectId."
-	| tx tx2 proxy |
-	tx := soil newTransaction.
-	tx root: dict.
-	dict at: 'key1' put: (OrderedCollection with: 'payload').
-	tx commit.
-
-	tx2 := soil newTransaction.
-	proxy := tx2 root removeKey: 'key1'.
-	self assert: proxy isSoilProxy.
-	self assert: proxy objectIsNotLoaded.
-	tx2 abort.
-
-	tx2 := soil newTransaction.
-	tx2 root moveKey: 'key1' to: 'key2'.
-	proxy := tx2 root at: 'key2'.
-	self assert: proxy objectIsNotLoaded.
-	tx2 commit
-]
-
-{ #category : #tests }
-SoilIndexedDictionaryTest >> testMoveKeyIfAbsent [
-	| tx |
-	tx := soil newTransaction.
-	tx root: dict.
-	dict at: 'key1' put: (OrderedCollection with: 'payload').
-	tx commit.
-
-	tx := soil newTransaction.
-	self assert: (tx root moveKey: 'nope' to: 'key2' ifAbsent: [ #absent ]) equals: #absent.
-	self assert: (tx root at: 'key2' ifAbsent: [ nil ]) isNil.
-	self assert: (tx root at: 'key1') first equals: 'payload'.
-	tx abort
-]
-
-{ #category : #tests }
-SoilIndexedDictionaryTest >> testMoveKeyIsRolledBackOnAbort [
-	| tx |
-	tx := soil newTransaction.
-	tx root: dict.
-	dict at: 'key1' put: (OrderedCollection with: 'payload').
-	tx commit.
-
-	tx := soil newTransaction.
-	tx root moveKey: 'key1' to: 'key2'.
-	tx abort.
-
-	tx := soil newTransaction.
-	self assert: (tx root at: 'key1') first equals: 'payload'.
-	self assert: (tx root at: 'key2' ifAbsent: [ nil ]) isNil.
-	tx abort
-]
-
-{ #category : #tests }
-SoilIndexedDictionaryTest >> testMoveKeyMissingRaisesKeyNotFound [
-	| tx |
-	tx := soil newTransaction.
-	tx root: dict.
-	dict at: 'key1' put: (OrderedCollection with: 'payload').
-	tx commit.
-
-	tx := soil newTransaction.
-	self should: [ tx root moveKey: 'nope' to: 'key2' ] raise: KeyNotFound.
-	tx abort
 ]
 
 { #category : #tests }
@@ -499,6 +412,28 @@ SoilIndexedDictionaryTest >> testAfterReopen [
  	self
  		shouldnt: [ tx commit ]
  		raise: Error
+]
+
+{ #category : #'tests - concurrent' }
+SoilIndexedDictionaryTest >> testAnIndexOnlyCommitAndContinueDoesNotRepeatItsKeyEntries [
+	"a commit that changes only the index has no records. Its journal and its read version
+	used to stay after #commitAndContinue: the next commit wrote the removal of #one a
+	second time, and would find its own first commit among the transactions since it read"
+	| tx |
+	tx := soil newTransaction.
+	tx root: dict.
+	dict at: #one put: #onevalue.
+	dict at: #two put: #twovalue.
+	tx commit.
+	tx := soil newTransaction.
+	tx root removeKey: #one.
+	tx commitAndContinue.
+	tx root removeKey: #two.
+	tx commit.
+	tx := soil newTransaction.
+	self assert: (tx root at: #one ifAbsent: [ nil ]) isNil.
+	self assert: (tx root at: #two ifAbsent: [ nil ]) isNil.
+	tx abort
 ]
 
 { #category : #tests }
@@ -953,6 +888,116 @@ SoilIndexedDictionaryTest >> testLastWithTransactionRemoved [
 ]
 
 { #category : #tests }
+SoilIndexedDictionaryTest >> testMoveKey [
+	| tx tx2 |
+	tx := soil newTransaction.
+	tx root: dict.
+	dict at: 'key1' put: (OrderedCollection with: 'payload').
+	tx commit.
+
+	tx2 := soil newTransaction.
+	tx2 root moveKey: 'key1' to: 'key2'.
+	tx2 commit.
+
+	tx := soil newTransaction.
+	self assert: (tx root at: 'key2') first equals: 'payload'.
+	self assert: (tx root at: 'key1' ifAbsent: [ nil ]) isNil.
+	tx abort
+]
+
+{ #category : #tests }
+SoilIndexedDictionaryTest >> testMoveKeyDoesNotMaterializeTheValue [
+	"This is why the move exists as one operation: #removeKey: followed by #at:put: would
+	resolve the proxy and read the object from disk, a move only carries its SoilObjectId."
+	| tx tx2 proxy |
+	tx := soil newTransaction.
+	tx root: dict.
+	dict at: 'key1' put: (OrderedCollection with: 'payload').
+	tx commit.
+
+	tx2 := soil newTransaction.
+	proxy := tx2 root removeKey: 'key1'.
+	self assert: proxy isSoilProxy.
+	self assert: proxy objectIsNotLoaded.
+	tx2 abort.
+
+	tx2 := soil newTransaction.
+	tx2 root moveKey: 'key1' to: 'key2'.
+	proxy := tx2 root at: 'key2'.
+	self assert: proxy objectIsNotLoaded.
+	tx2 commit
+]
+
+{ #category : #tests }
+SoilIndexedDictionaryTest >> testMoveKeyIfAbsent [
+	| tx |
+	tx := soil newTransaction.
+	tx root: dict.
+	dict at: 'key1' put: (OrderedCollection with: 'payload').
+	tx commit.
+
+	tx := soil newTransaction.
+	self assert: (tx root moveKey: 'nope' to: 'key2' ifAbsent: [ #absent ]) equals: #absent.
+	self assert: (tx root at: 'key2' ifAbsent: [ nil ]) isNil.
+	self assert: (tx root at: 'key1') first equals: 'payload'.
+	tx abort
+]
+
+{ #category : #tests }
+SoilIndexedDictionaryTest >> testMoveKeyIsRolledBackOnAbort [
+	| tx |
+	tx := soil newTransaction.
+	tx root: dict.
+	dict at: 'key1' put: (OrderedCollection with: 'payload').
+	tx commit.
+
+	tx := soil newTransaction.
+	tx root moveKey: 'key1' to: 'key2'.
+	tx abort.
+
+	tx := soil newTransaction.
+	self assert: (tx root at: 'key1') first equals: 'payload'.
+	self assert: (tx root at: 'key2' ifAbsent: [ nil ]) isNil.
+	tx abort
+]
+
+{ #category : #tests }
+SoilIndexedDictionaryTest >> testMoveKeyMissingRaisesKeyNotFound [
+	| tx |
+	tx := soil newTransaction.
+	tx root: dict.
+	dict at: 'key1' put: (OrderedCollection with: 'payload').
+	tx commit.
+
+	tx := soil newTransaction.
+	self should: [ tx root moveKey: 'nope' to: 'key2' ] raise: KeyNotFound.
+	tx abort
+]
+
+{ #category : #'tests - concurrent' }
+SoilIndexedDictionaryTest >> testMovingAKeyAnotherTransactionMovedIsAConflict [
+	"two transactions push out the same entry, as two workers of a queue may. The second
+	commit finds the key gone. It used to fail with KeyNotFound after its journal was
+	written; now it is a concurrent change before that, and the first move stands"
+	| tx tx2 |
+	tx := soil newTransaction.
+	tx root: dict.
+	dict at: #one put: #onevalue.
+	tx commit.
+	tx := soil newTransaction.
+	tx2 := soil newTransaction.
+	tx2 root moveKey: #one to: #two.
+	tx2 commit.
+	tx root moveKey: #one to: #three.
+	self should: [ tx commit ] raise: SoilIndexHasConcurrentChange.
+	tx := soil newTransaction.
+	self assert: (tx root at: #two) equals: #onevalue.
+	self assert: (tx root at: #one ifAbsent: [ nil ]) isNil.
+	self assert: (tx root at: #three ifAbsent: [ nil ]) isNil.
+	tx abort
+]
+
+{ #category : #tests }
 SoilIndexedDictionaryTest >> testNextAfter [
 	| tx tx2 |
 	tx := soil newTransaction.
@@ -988,6 +1033,165 @@ SoilIndexedDictionaryTest >> testNextCloseTo [
 	self assert: (tx2 root nextCloseTo: #'20') equals: #two.
 	"behind the last key there is no entry left to answer"
 	self assert: (tx2 root nextCloseTo: #'100') equals: nil
+]
+
+{ #category : #tests }
+SoilIndexedDictionaryTest >> testNextKeyCloseToAnswersNothingWhenOnlyARemovedKeyFollows [
+	"behind the tombstone there is nothing, so there is nothing to answer -- and the cursor
+	sits behind the last item, the way it does when the index simply ends. The keys asked
+	for are as long as the stored ones: index keys order by length first"
+
+	| tx reader iterator |
+	tx := soil newTransaction.
+	tx root: dict.
+	dict at: #one put: #onevalue.
+	dict at: #two put: #twovalue.
+	tx commit.
+	reader := soil newTransaction.
+	reader root at: #one.
+	tx := soil newTransaction.
+	tx root removeKey: #two.
+	tx commit.
+
+	tx := soil newTransaction.
+	iterator := tx root newIterator.
+	self assert: (iterator nextKeyCloseTo: #pqr) isNil.
+	self assert: iterator nextAssociation isNil.
+	self assert: iterator previousAssociation value equals: #onevalue.
+	tx abort.
+	reader abort
+]
+
+{ #category : #tests }
+SoilIndexedDictionaryTest >> testNextKeyCloseToSkipsAKeyRemovedWhileAnOlderReaderWasOpen [
+	"a removal leaves a tombstone on the page for as long as an older reader may still need
+	the entry (see #testRemoveKeySurvivesReopenWhileAnotherTransactionIsOpen). The key that
+	answers is one #at: finds: a scan that positions on a tombstone and then asks for it
+	gets KeyNotFound for a key it was just given"
+
+	| tx reader iterator |
+	tx := soil newTransaction.
+	tx root: dict.
+	dict at: #one put: #onevalue.
+	dict at: #two put: #twovalue.
+	tx commit.
+	reader := soil newTransaction.
+	reader root at: #two.
+	tx := soil newTransaction.
+	tx root removeKey: #one.
+	tx commit.
+
+	tx := soil newTransaction.
+	iterator := tx root newIterator.
+	self
+		assert: (iterator nextKeyCloseTo: #aaa)
+		equals: (iterator index indexKey: #two).
+	self assert: (iterator at: (iterator nextKeyCloseTo: #aaa)) equals: #twovalue.
+	"the cursor is on the entry answered, so reading on answers what is behind it"
+	iterator nextKeyCloseTo: #a.
+	self assert: iterator nextAssociation isNil.
+	tx abort.
+	reader abort
+]
+
+{ #category : #tests }
+SoilIndexedDictionaryTest >> testNextKeyCloseToStillAnswersARemovedKeyToAnOlderReader [
+	"the tombstone is there for the older reader, and for it the entry is not removed. What
+	is skipped is what the iterator's own transaction does not see, not every tombstone"
+
+	| tx reader |
+	tx := soil newTransaction.
+	tx root: dict.
+	dict at: #one put: #onevalue.
+	dict at: #two put: #twovalue.
+	tx commit.
+	reader := soil newTransaction.
+	reader root at: #two.
+	tx := soil newTransaction.
+	tx root removeKey: #one.
+	tx commit.
+
+	self
+		assert: (reader root newIterator nextKeyCloseTo: #aaa)
+		equals: (reader root index indexKey: #one).
+	reader abort
+]
+
+{ #category : #'tests - concurrent' }
+SoilIndexedDictionaryTest >> testOverwritingAndRemovingAKeyInOneTransactionRemovesIt [
+	"the add overwrote the value #one had, so dropping both entries would bring that value
+	back. What is left is the removal of the value #one had before"
+	| tx |
+	tx := soil newTransaction.
+	tx root: dict.
+	dict at: #one put: #onevalue.
+	tx commit.
+	tx := soil newTransaction.
+	tx root at: #one put: #othervalue.
+	tx root removeKey: #one.
+	tx commit.
+	tx := soil newTransaction.
+	self assert: (tx root at: #one ifAbsent: [ nil ]) isNil.
+	tx abort
+]
+
+{ #category : #'tests - concurrent' }
+SoilIndexedDictionaryTest >> testPuttingAKeyAnotherTransactionPutIsAConflict [
+	"both transactions put #two. The second one used to overwrite the first without a word"
+	| tx tx2 |
+	tx := soil newTransaction.
+	tx root: dict.
+	dict at: #one put: #onevalue.
+	tx commit.
+	tx := soil newTransaction.
+	tx2 := soil newTransaction.
+	tx2 root at: #two put: #theirs.
+	tx2 commit.
+	tx root at: #two put: #ours.
+	self should: [ tx commit ] raise: SoilIndexHasConcurrentChange.
+	tx := soil newTransaction.
+	self assert: (tx root at: #two) equals: #theirs.
+	tx abort
+]
+
+{ #category : #'tests - concurrent' }
+SoilIndexedDictionaryTest >> testPuttingAnotherKeyIsNoConflict [
+	"a transaction committed since the second one read, so its journal is looked at. It
+	holds no key of the second, and both commits stand"
+	| tx tx2 |
+	tx := soil newTransaction.
+	tx root: dict.
+	dict at: #one put: #onevalue.
+	tx commit.
+	tx := soil newTransaction.
+	tx2 := soil newTransaction.
+	tx2 root at: #two put: #twovalue.
+	tx2 commit.
+	tx root at: #three put: #threevalue.
+	tx commit.
+	tx := soil newTransaction.
+	self assert: (tx root at: #two) equals: #twovalue.
+	self assert: (tx root at: #three) equals: #threevalue.
+	tx abort
+]
+
+{ #category : #tests }
+SoilIndexedDictionaryTest >> testReadingADictionaryLeavesItsIndexUntilItIsUsed [
+	"a dictionary is connected to its index when it is first used, not when it is read -
+	a grid is read for its name as often as for its rows, and the graph import reads a
+	dictionary before the index under its id exists"
+	| tx read |
+	tx := soil newTransaction.
+	tx root: dict.
+	tx root at: 'abc' asByteArray put: #one.
+	tx commit.
+	self reopen.
+	tx := soil newTransaction.
+	read := tx root.
+	self assert: (read instVarNamed: #index) isNil.
+	self assert: read size equals: 1.
+	self deny: (read instVarNamed: #index) isNil.
+	tx abort
 ]
 
 { #category : #tests }
@@ -1159,107 +1363,6 @@ SoilIndexedDictionaryTest >> testRecoverMulitpleDuplicateKeysAdd [
 ]
 
 { #category : #tests }
-SoilIndexedDictionaryTest >> testNextKeyCloseToAnswersNothingWhenOnlyARemovedKeyFollows [
-	"behind the tombstone there is nothing, so there is nothing to answer -- and the cursor
-	sits behind the last item, the way it does when the index simply ends. The keys asked
-	for are as long as the stored ones: index keys order by length first"
-
-	| tx reader iterator |
-	tx := soil newTransaction.
-	tx root: dict.
-	dict at: #one put: #onevalue.
-	dict at: #two put: #twovalue.
-	tx commit.
-	reader := soil newTransaction.
-	reader root at: #one.
-	tx := soil newTransaction.
-	tx root removeKey: #two.
-	tx commit.
-
-	tx := soil newTransaction.
-	iterator := tx root newIterator.
-	self assert: (iterator nextKeyCloseTo: #pqr) isNil.
-	self assert: iterator nextAssociation isNil.
-	self assert: iterator previousAssociation value equals: #onevalue.
-	tx abort.
-	reader abort
-]
-
-{ #category : #tests }
-SoilIndexedDictionaryTest >> testNextKeyCloseToSkipsAKeyRemovedWhileAnOlderReaderWasOpen [
-	"a removal leaves a tombstone on the page for as long as an older reader may still need
-	the entry (see #testRemoveKeySurvivesReopenWhileAnotherTransactionIsOpen). The key that
-	answers is one #at: finds: a scan that positions on a tombstone and then asks for it
-	gets KeyNotFound for a key it was just given"
-
-	| tx reader iterator |
-	tx := soil newTransaction.
-	tx root: dict.
-	dict at: #one put: #onevalue.
-	dict at: #two put: #twovalue.
-	tx commit.
-	reader := soil newTransaction.
-	reader root at: #two.
-	tx := soil newTransaction.
-	tx root removeKey: #one.
-	tx commit.
-
-	tx := soil newTransaction.
-	iterator := tx root newIterator.
-	self
-		assert: (iterator nextKeyCloseTo: #aaa)
-		equals: (iterator index indexKey: #two).
-	self assert: (iterator at: (iterator nextKeyCloseTo: #aaa)) equals: #twovalue.
-	"the cursor is on the entry answered, so reading on answers what is behind it"
-	iterator nextKeyCloseTo: #a.
-	self assert: iterator nextAssociation isNil.
-	tx abort.
-	reader abort
-]
-
-{ #category : #tests }
-SoilIndexedDictionaryTest >> testNextKeyCloseToStillAnswersARemovedKeyToAnOlderReader [
-	"the tombstone is there for the older reader, and for it the entry is not removed. What
-	is skipped is what the iterator's own transaction does not see, not every tombstone"
-
-	| tx reader |
-	tx := soil newTransaction.
-	tx root: dict.
-	dict at: #one put: #onevalue.
-	dict at: #two put: #twovalue.
-	tx commit.
-	reader := soil newTransaction.
-	reader root at: #two.
-	tx := soil newTransaction.
-	tx root removeKey: #one.
-	tx commit.
-
-	self
-		assert: (reader root newIterator nextKeyCloseTo: #aaa)
-		equals: (reader root index indexKey: #one).
-	reader abort
-]
-
-{ #category : #tests }
-SoilIndexedDictionaryTest >> testReadingADictionaryLeavesItsIndexUntilItIsUsed [
-	"a dictionary is connected to its index when it is first used, not when it is read -
-	a grid is read for its name as often as for its rows, and the graph import reads a
-	dictionary before the index under its id exists"
-	| tx read |
-	tx := soil newTransaction.
-	tx root: dict.
-	tx root at: 'abc' asByteArray put: #one.
-	tx commit.
-	self reopen.
-	tx := soil newTransaction.
-	read := tx root.
-	self assert: (read instVarNamed: #index) isNil.
-	self assert: read size equals: 1.
-	self deny: (read instVarNamed: #index) isNil.
-	tx abort
-]
-
-{ #category : #tests }
 SoilIndexedDictionaryTest >> testRemoveKey [
 	| tx tx2 tag return |
 	tx := soil newTransaction.
@@ -1382,150 +1485,6 @@ SoilIndexedDictionaryTest >> testRemoveKeyValueSurvivesReopen [
 ]
 
 { #category : #'tests - concurrent' }
-SoilIndexedDictionaryTest >> testAnIndexOnlyCommitAndContinueDoesNotRepeatItsKeyEntries [
-	"a commit that changes only the index has no records. Its journal and its read version
-	used to stay after #commitAndContinue: the next commit wrote the removal of #one a
-	second time, and would find its own first commit among the transactions since it read"
-	| tx |
-	tx := soil newTransaction.
-	tx root: dict.
-	dict at: #one put: #onevalue.
-	dict at: #two put: #twovalue.
-	tx commit.
-	tx := soil newTransaction.
-	tx root removeKey: #one.
-	tx commitAndContinue.
-	tx root removeKey: #two.
-	tx commit.
-	tx := soil newTransaction.
-	self assert: (tx root at: #one ifAbsent: [ nil ]) isNil.
-	self assert: (tx root at: #two ifAbsent: [ nil ]) isNil.
-	tx abort
-]
-
-{ #category : #'tests - concurrent' }
-SoilIndexedDictionaryTest >> testMovingAKeyAnotherTransactionMovedIsAConflict [
-	"two transactions push out the same entry, as two workers of a queue may. The second
-	commit finds the key gone. It used to fail with KeyNotFound after its journal was
-	written; now it is a concurrent change before that, and the first move stands"
-	| tx tx2 |
-	tx := soil newTransaction.
-	tx root: dict.
-	dict at: #one put: #onevalue.
-	tx commit.
-	tx := soil newTransaction.
-	tx2 := soil newTransaction.
-	tx2 root moveKey: #one to: #two.
-	tx2 commit.
-	tx root moveKey: #one to: #three.
-	self should: [ tx commit ] raise: SoilIndexHasConcurrentChange.
-	tx := soil newTransaction.
-	self assert: (tx root at: #two) equals: #onevalue.
-	self assert: (tx root at: #one ifAbsent: [ nil ]) isNil.
-	self assert: (tx root at: #three ifAbsent: [ nil ]) isNil.
-	tx abort
-]
-
-{ #category : #'tests - concurrent' }
-SoilIndexedDictionaryTest >> testPuttingAKeyAnotherTransactionPutIsAConflict [
-	"both transactions put #two. The second one used to overwrite the first without a word"
-	| tx tx2 |
-	tx := soil newTransaction.
-	tx root: dict.
-	dict at: #one put: #onevalue.
-	tx commit.
-	tx := soil newTransaction.
-	tx2 := soil newTransaction.
-	tx2 root at: #two put: #theirs.
-	tx2 commit.
-	tx root at: #two put: #ours.
-	self should: [ tx commit ] raise: SoilIndexHasConcurrentChange.
-	tx := soil newTransaction.
-	self assert: (tx root at: #two) equals: #theirs.
-	tx abort
-]
-
-{ #category : #'tests - concurrent' }
-SoilIndexedDictionaryTest >> testPuttingAnotherKeyIsNoConflict [
-	"a transaction committed since the second one read, so its journal is looked at. It
-	holds no key of the second, and both commits stand"
-	| tx tx2 |
-	tx := soil newTransaction.
-	tx root: dict.
-	dict at: #one put: #onevalue.
-	tx commit.
-	tx := soil newTransaction.
-	tx2 := soil newTransaction.
-	tx2 root at: #two put: #twovalue.
-	tx2 commit.
-	tx root at: #three put: #threevalue.
-	tx commit.
-	tx := soil newTransaction.
-	self assert: (tx root at: #two) equals: #twovalue.
-	self assert: (tx root at: #three) equals: #threevalue.
-	tx abort
-]
-
-{ #category : #'tests - concurrent' }
-SoilIndexedDictionaryTest >> testRemovingAKeyAddedInTheSameTransactionCommits [
-	"the add and the removal of #two cancel each other out and are dropped from the journal,
-	so nothing of them reaches the index"
-	| tx |
-	tx := soil newTransaction.
-	tx root: dict.
-	dict at: #one put: #onevalue.
-	tx commit.
-	tx := soil newTransaction.
-	tx root at: #two put: #twovalue.
-	tx root removeKey: #two.
-	tx commit.
-	tx := soil newTransaction.
-	self assert: (tx root at: #one) equals: #onevalue.
-	self assert: (tx root at: #two ifAbsent: [ nil ]) isNil.
-	tx abort
-]
-
-{ #category : #'tests - concurrent' }
-SoilIndexedDictionaryTest >> testOverwritingAndRemovingAKeyInOneTransactionRemovesIt [
-	"the add overwrote the value #one had, so dropping both entries would bring that value
-	back. What is left is the removal of the value #one had before"
-	| tx |
-	tx := soil newTransaction.
-	tx root: dict.
-	dict at: #one put: #onevalue.
-	tx commit.
-	tx := soil newTransaction.
-	tx root at: #one put: #othervalue.
-	tx root removeKey: #one.
-	tx commit.
-	tx := soil newTransaction.
-	self assert: (tx root at: #one ifAbsent: [ nil ]) isNil.
-	tx abort
-]
-
-{ #category : #'tests - concurrent' }
-SoilIndexedDictionaryTest >> testRemovingAKeyAnotherTransactionRemovedIsAConflict [
-	"the key is still in the page, with a removed id as its value. Committing the second
-	removal used to bury it again without a word"
-	| tx tx2 |
-	tx := soil newTransaction.
-	tx root: dict.
-	dict at: #one put: #onevalue.
-	dict at: #two put: #twovalue.
-	tx commit.
-	tx := soil newTransaction.
-	tx2 := soil newTransaction.
-	tx2 root removeKey: #two.
-	tx2 commit.
-	tx root removeKey: #two.
-	self should: [ tx commit ] raise: SoilIndexHasConcurrentChange.
-	tx := soil newTransaction.
-	self assert: (tx root at: #one) equals: #onevalue.
-	self assert: (tx root at: #two ifAbsent: [ nil ]) isNil.
-	tx abort
-]
-
-{ #category : #'tests - concurrent' }
 SoilIndexedDictionaryTest >> testRemoveKeyWithTwoTransactions [
 
 	| tx tx2 |
@@ -1609,6 +1568,47 @@ SoilIndexedDictionaryTest >> testRemovePagesSequential [
 	self assert: (index pages select: #needsWrite) size equals: ((backend = SoilBTree) ifTrue: [1] ifFalse: [0])
 	
 
+]
+
+{ #category : #'tests - concurrent' }
+SoilIndexedDictionaryTest >> testRemovingAKeyAddedInTheSameTransactionCommits [
+	"the add and the removal of #two cancel each other out and are dropped from the journal,
+	so nothing of them reaches the index"
+	| tx |
+	tx := soil newTransaction.
+	tx root: dict.
+	dict at: #one put: #onevalue.
+	tx commit.
+	tx := soil newTransaction.
+	tx root at: #two put: #twovalue.
+	tx root removeKey: #two.
+	tx commit.
+	tx := soil newTransaction.
+	self assert: (tx root at: #one) equals: #onevalue.
+	self assert: (tx root at: #two ifAbsent: [ nil ]) isNil.
+	tx abort
+]
+
+{ #category : #'tests - concurrent' }
+SoilIndexedDictionaryTest >> testRemovingAKeyAnotherTransactionRemovedIsAConflict [
+	"the key is still in the page, with a removed id as its value. Committing the second
+	removal used to bury it again without a word"
+	| tx tx2 |
+	tx := soil newTransaction.
+	tx root: dict.
+	dict at: #one put: #onevalue.
+	dict at: #two put: #twovalue.
+	tx commit.
+	tx := soil newTransaction.
+	tx2 := soil newTransaction.
+	tx2 root removeKey: #two.
+	tx2 commit.
+	tx root removeKey: #two.
+	self should: [ tx commit ] raise: SoilIndexHasConcurrentChange.
+	tx := soil newTransaction.
+	self assert: (tx root at: #one) equals: #onevalue.
+	self assert: (tx root at: #two ifAbsent: [ nil ]) isNil.
+	tx abort
 ]
 
 { #category : #tests }
