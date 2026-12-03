@@ -23,14 +23,14 @@ Class {
 		'index',
 		'indexSelector',
 		'derivedIndexes',
-		'keyMemo'
+		'writtenKeys'
 	],
 	#category : #'Soil-Core-Index-Common'
 }
 
 { #category : #accessing }
 SoilIndexedCollection class >> soilTransientInstVars [
-	^ #( transaction keyMemo )
+	^ #( transaction writtenKeys )
 ]
 
 { #category : #adding }
@@ -46,7 +46,7 @@ SoilIndexedCollection >> add: anObject [
 	derivedIndexes with: keys do: [ :each :key |
 		each isUnique ifTrue: [ each assertFreeKey: key of: anObject ] ].
 	objectId := index at: value put: anObject.
-	self noteKey: (self primaryIndexKeyOf: value) objectId: objectId in: index.
+	self rememberWrittenKey: (self primaryIndexKeyOf: value) objectId: objectId in: index.
 	derivedIndexes with: keys do: [ :each :key |
 		self addKey: key objectId: objectId to: each ].
 	^ anObject
@@ -82,10 +82,10 @@ SoilIndexedCollection >> addIndex: anIndex [
 
 { #category : #private }
 SoilIndexedCollection >> addKey: aKey objectId: anObjectId to: anIndex [
-	"writes the entry to a derived index and remembers its key, see #keyMemo. This is the only place
+	"writes the entry to a derived index and remembers its key, see #writtenKeys. This is the only place
 	the collection adds a key to a derived index"
 	anIndex addKey: aKey objectId: anObjectId.
-	self noteKey: (anIndex indexKey: aKey) objectId: anObjectId in: anIndex
+	self rememberWrittenKey: (anIndex indexKey: aKey) objectId: anObjectId in: anIndex
 ]
 
 { #category : #private }
@@ -159,15 +159,15 @@ SoilIndexedCollection >> initialize [
 ]
 
 { #category : #private }
-SoilIndexedCollection >> keyMemo [
-	"what the collection remembers of the keys it added in this transaction, see
-	SoilCollectionKeyMemo. It belongs to the journal of the transaction: another journal, which a
-	commit that continues the transaction starts, has not got what the memo holds, so the memo
-	is made again. The entries a journal holds when the memo is made are taken from it, in their order"
-	| journal |
-	journal := transaction journal.
-	(keyMemo notNil and: [ keyMemo journal == journal ]) ifTrue: [ ^ keyMemo ].
-	^ keyMemo := self newKeyMemoFor: journal
+SoilIndexedCollection >> newWrittenKeysFor: aJournal [
+	"the written keys for the entries aJournal holds, the last add of a key for an index and an element wins"
+	| keys ids |
+	keys := SoilWrittenIndexKeys journal: aJournal.
+	ids := ({ index } , derivedIndexes) collect: [ :each | each id ].
+	aJournal entries do: [ :each |
+		((each isKindOf: SoilAddKeyEntry) and: [ ids includes: each id ]) ifTrue: [
+			keys at: each id objectId: each value put: each key ] ].
+	^ keys
 ]
 
 { #category : #private }
@@ -226,6 +226,13 @@ SoilIndexedCollection >> registerRecordCheck [
 	"a transaction that adds, removes or updates an element has to find the collection as it read it when it
 	commits, the collection is not written for that. Registered once: the transaction ignores an equal check"
 	transaction ifNotNil: [ transaction addCommitValidation: (SoilCollectionRecordCheck on: self) ]
+]
+
+{ #category : #private }
+SoilIndexedCollection >> rememberWrittenKey: aKey objectId: anObjectId in: anIndex [
+	"the entry that was just added to anIndex, aKey as the journal holds it"
+	transaction ifNil: [ ^ self ].
+	self writtenKeys at: anIndex id objectId: anObjectId put: aKey
 ]
 
 { #category : #removing }
@@ -320,25 +327,6 @@ SoilIndexedCollection >> holdsPrimaryKey: aKey objectId: anObjectId [
 ]
 
 { #category : #private }
-SoilIndexedCollection >> newKeyMemoFor: aJournal [
-	"a memo for the entries aJournal holds, the last add of a key for an index and an element wins"
-	| memo ids |
-	memo := SoilCollectionKeyMemo journal: aJournal.
-	ids := ({ index } , derivedIndexes) collect: [ :each | each id ].
-	aJournal entries do: [ :each |
-		((each isKindOf: SoilAddKeyEntry) and: [ ids includes: each id ]) ifTrue: [
-			memo at: each id objectId: each value put: each key ] ].
-	^ memo
-]
-
-{ #category : #private }
-SoilIndexedCollection >> noteKey: aKey objectId: anObjectId in: anIndex [
-	"the entry that was just added to anIndex, aKey as the journal holds it"
-	transaction ifNil: [ ^ self ].
-	self keyMemo at: anIndex id objectId: anObjectId put: aKey
-]
-
-{ #category : #private }
 SoilIndexedCollection >> objectIdOf: anObject [
 	"the object id of anObject in the transaction, nil when it is not in the database"
 	^ anObject isSoilProxy
@@ -349,14 +337,14 @@ SoilIndexedCollection >> objectIdOf: anObject [
 { #category : #private }
 SoilIndexedCollection >> oldKeysOf: anObject objectId: anObjectId [
 	"the key every index holds the element under: for each index the key of its last entry
-	this transaction added, which the memo holds, else the key from the committed version of the
+	this transaction added, which the written keys hold, else the key from the committed version of the
 	object. nil where there is none, an element that is not in the database and has no entry. A
 	collection of keys per index is what several keys per element will make of it"
-	| copy memo |
-	memo := self keyMemo.
+	| copy keys |
+	keys := self writtenKeys.
 	^ ({ index } , derivedIndexes) collect: [ :each |
 		anObjectId ifNotNil: [
-			memo at: each id objectId: anObjectId ifAbsent: [
+			keys at: each id objectId: anObjectId ifAbsent: [
 				anObjectId isInitialized ifTrue: [
 					copy ifNil: [ copy := self committedCopyOf: anObjectId ].
 					self committedKeyIn: each of: copy ] ] ] ]
@@ -434,7 +422,7 @@ SoilIndexedCollection >> update: anObject [
 		each isUnique ifTrue: [ each assertFreeKey: (newKeys at: i) of: anObject ] ].
 	newPrimaryKey = oldPrimaryKey ifFalse: [
 		index removeKey: oldPrimaryKey.
-		self noteKey: newPrimaryKey objectId: (index at: value put: anObject) in: index ].
+		self rememberWrittenKey: newPrimaryKey objectId: (index at: value put: anObject) in: index ].
 	changed do: [ :i |
 		(derivedIndexes at: i) removeKey: (oldKeys at: i).
 		self addKey: (newKeys at: i) objectId: objectId to: (derivedIndexes at: i) ].
@@ -444,4 +432,16 @@ SoilIndexedCollection >> update: anObject [
 { #category : #accessing }
 SoilIndexedCollection >> values [
 	^ self index values
+]
+
+{ #category : #private }
+SoilIndexedCollection >> writtenKeys [
+	"what the collection remembers of the keys it added in this transaction, see
+	SoilWrittenIndexKeys. It belongs to the journal of the transaction: another journal, which a
+	commit that continues the transaction starts, has not got what the written keys hold, so they
+	are made again. The entries a journal holds when they are made are taken from it, in their order"
+	| journal |
+	journal := transaction journal.
+	(writtenKeys notNil and: [ writtenKeys journal == journal ]) ifTrue: [ ^ writtenKeys ].
+	^ writtenKeys := self newWrittenKeysFor: journal
 ]
