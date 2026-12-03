@@ -202,7 +202,7 @@ SoilFullScanQuery >> valuesOf: anObject [
 	not a string or a byte array, which are collections of other things"
 	| values |
 	values := anObject perform: query property.
-	(values isCollection and: [ values isString not and: [ values isByteArray not ] ]) ifFalse: [
+	(values isCollection and: [ values isString not and: [ (values isKindOf: ByteArray) not ] ]) ifFalse: [
 		^ SoilUnsupportedError signal: 'property #' , query property asString , ' of ' , anObject printString
 			, ' is no collection of values: ' , values printString ].
 	^ values

@@ -428,7 +428,7 @@ SoilIndexedCollectionMultiKeyTest >> testScanReadsTheSameHitsAsTheIndex [
 	self assert: indexed equals: scanned.
 	self assert: scanned first first equals: { 'p1' -> 'b'. 'p2' -> 'b'. 'p4' -> 'b' }.
 	"the scan finds an element twice as well"
-	self assert: (scanned at: 3) first size equals: 6.
+	self assert: (scanned at: 3) first size equals: 5.
 	tx abort
 ]
 

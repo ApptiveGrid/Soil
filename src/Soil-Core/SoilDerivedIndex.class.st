@@ -273,7 +273,7 @@ SoilDerivedIndex >> keysFor: anObject primaryKey: aByteArray [
 	| values keys seen |
 	self isMultiKey ifFalse: [ ^ { self keyFor: anObject primaryKey: aByteArray } ].
 	values := anObject perform: selector.
-	(values isCollection and: [ values isString not and: [ values isByteArray not ] ]) ifFalse: [
+	(values isCollection and: [ values isString not and: [ (values isKindOf: ByteArray) not ] ]) ifFalse: [
 		^ SoilUnsupportedError signal: 'derived index on #' , selector asString , ': a multi key index needs a collection of values, not '
 			, values printString ].
 	keys := OrderedCollection new.
