@@ -8,6 +8,9 @@ predicate at every object. A query without a property reads the index of the col
 Both answer #iterator and #count, and both give the same elements in the same order: by the property
 through its encoding, then by the primary key. An index is only a speed-up.
 
+An index that is building, see SoilIndexedCollection>>#addIndexInBackground:, is not chosen either, it does not hold
+every element yet: the query is a full scan until the build is done.
+
 An index with a predicate, a partial index, is never chosen here, it does not hold every element. There
 are none yet; when there are, they are named explicitly and read through an index query built by hand.
 "
@@ -87,7 +90,7 @@ SoilQueryPlanner >> plan: aSoilQuery [
 		^ SoilUnsupportedError signal: 'a comparison needs the property it is about' ].
 	(property isNil or: [ property == collection indexSelector ]) ifTrue: [
 		^ self queryOnIndexFor: aSoilQuery ].
-	index := collection indexFor: property.
+	index := collection readableIndexFor: property.
 	index ifNil: [ ^ SoilFullScanQuery on: aSoilQuery in: collection ].
 	(aSoilQuery isMultiKey and: [ index isMultiKey not ]) ifTrue: [
 		^ SoilUnsupportedError signal: 'the query takes #' , property asString , ' as a collection of values, the index on it holds one key per element' ].

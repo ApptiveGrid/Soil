@@ -18,6 +18,11 @@ has to be there, and #update: compares the values the element had with the ones 
 only. The primary key, and with it the size of the collection, counts elements; the size of a multi key index counts
 entries, and an element that is found by two values of a range is found twice.
 
+A derived index of a big collection is added with #addIndexInBackground: and built in portions, see there and
+#buildNextPortionOf:size:, instead of in one transaction by #addIndex:. Until the last portion the index is building:
+#add:, #update: and #remove: keep it up to date, and are tolerant of an entry that is not there yet, but a query
+does not use it.
+
 Take care: like SoilIndexedDictionary a SoilIndexedCollection has to be a root
 object of the database.
 "
@@ -33,6 +38,12 @@ Class {
 	],
 	#category : #'Soil-Core-Index-Common'
 }
+
+{ #category : #accessing }
+SoilIndexedCollection class >> defaultPortionSize [
+	"how many elements of the primary a portion of the build of an index in the background goes through"
+	^ 1000
+]
 
 { #category : #accessing }
 SoilIndexedCollection class >> soilTransientInstVars [
@@ -70,10 +81,7 @@ SoilIndexedCollection >> addIndex: anIndex [
 	meanwhile. The commit fails with a SoilIndexHasConcurrentChange when another transaction
 	changed the primary or an element since this one read, see SoilIndexRebuildCheck"
 	| entries elementIds |
-	index ifNil: [ ^ SoilUnsupportedError signal: 'set the index before adding derived indexes' ].
-	anIndex selector == indexSelector ifTrue: [ ^ SoilUnsupportedError signal: 'the primary key is #' , indexSelector asString , ', an index on it is not needed' ].
-	(self indexFor: anIndex selector) ifNotNil: [
-		^ SoilUnsupportedError signal: 'the collection has an index on #' , anIndex selector asString , ' already' ].
+	self assertCanAdd: anIndex.
 	anIndex primaryKeySize: self primaryKeySize.
 	transaction ifNil: [
 		"not a root yet, so it holds no element and has nothing to build"
@@ -88,12 +96,49 @@ SoilIndexedCollection >> addIndex: anIndex [
 	^ anIndex
 ]
 
+{ #category : #adding }
+SoilIndexedCollection >> addIndexInBackground: anIndex [
+	"adds a derived index that is built in portions, in the transactions of later calls of #buildNextPortionOf:size:,
+	instead of at once as #addIndex: does it. For a collection that is too big to be built in one transaction,
+	which would have to hold every key in memory and would fail whenever another transaction writes an element
+	meanwhile. Only for an index that is not unique, one that is is refused with a SoilUnsupportedError: a
+	value held twice would only be seen when the build gets to it, with the index half built; it is added with
+	#addIndex:. A multi key index is fine.
+
+	The transaction writes the collection and the index as building and nothing else. A transaction that
+	read the collection before and writes an element finds the record of the collection changed and fails at its
+	commit, see SoilCollectionRecordCheck; one that reads it afterwards finds the index and keeps it up to date.
+	The index is not read until it is complete: a query on its property is a full scan.
+	A collection that is not a root yet holds no element and the index is complete"
+	self assertCanAdd: anIndex.
+	anIndex isUnique ifTrue: [
+		^ SoilUnsupportedError signal: 'derived index on #' , anIndex selector asString , ': a unique index is not built in the background, add it with #addIndex:' ].
+	anIndex primaryKeySize: self primaryKeySize.
+	transaction ifNil: [
+		derivedIndexes add: anIndex.
+		^ anIndex ].
+	anIndex beBuilding.
+	transaction makeRoot: anIndex.
+	derivedIndexes add: anIndex.
+	^ anIndex
+]
+
 { #category : #private }
 SoilIndexedCollection >> addKey: aKey objectId: anObjectId to: anIndex [
 	"writes the entry to a derived index and remembers its key, see #writtenKeys. This is the only place
 	the collection adds a key to a derived index"
 	anIndex addKey: aKey objectId: anObjectId.
 	self rememberAddedKey: (anIndex indexKey: aKey) objectId: anObjectId in: anIndex
+]
+
+{ #category : #private }
+SoilIndexedCollection >> assertCanAdd: anIndex [
+	"anIndex can be added to the collection: it has its index, and no index on the selector of the primary
+	key or on the property of anIndex yet"
+	index ifNil: [ ^ SoilUnsupportedError signal: 'set the index before adding derived indexes' ].
+	anIndex selector == indexSelector ifTrue: [ ^ SoilUnsupportedError signal: 'the primary key is #' , indexSelector asString , ', an index on it is not needed' ].
+	(self indexFor: anIndex selector) ifNotNil: [
+		^ SoilUnsupportedError signal: 'the collection has an index on #' , anIndex selector asString , ' already' ]
 ]
 
 { #category : #private }
@@ -120,6 +165,55 @@ SoilIndexedCollection >> at: aValue ifAbsent: aBlock [
 	^ index at: aValue ifAbsent: aBlock
 ]
 
+{ #category : #building }
+SoilIndexedCollection >> buildNextPortionOf: anIndex [
+	^ self buildNextPortionOf: anIndex size: self class defaultPortionSize
+]
+
+{ #category : #building }
+SoilIndexedCollection >> buildNextPortionOf: anIndex size: anInteger [
+	"goes through the next anInteger elements of the primary after the position the build of the derived index
+	reached, and puts into the index the entries it does not hold yet, in the transaction of the caller, which
+	should be a fresh one: it reads the primary at its read version, and holds nothing of the build in between.
+	The position and, after the last portion, the state complete are written to the record of the index in the same
+	commit as the entries, so a call that is repeated, by a job of a queue for instance, goes on where the last one
+	stopped, also after a crash. An entry the index holds already is left as it is: it is a writer's, who keeps
+	the index up to date from the start of the build. Answers true while the index is still building after this
+	portion, false when the portion was the last one or when the index is complete.
+
+	The commit fails with a SoilIndexHasConcurrentChange when a transaction committed since this one read has
+	written one of the elements of the portion or has an entry of an index for it, see SoilIndexPortionCheck, or has
+	changed the record of the collection. The caller repeats in a new transaction. An element whose value cannot be
+	indexed is an error, it stops the build at that element until it is repaired"
+	| derived query iterator count elementIds last |
+	anInteger < 1 ifTrue: [ ^ SoilUnsupportedError signal: 'a portion has at least one element' ].
+	derived := derivedIndexes
+		detect: [ :each | each id = anIndex id ]
+		ifNone: [ ^ SoilUnsupportedError signal: 'the index is not an index of this collection' ].
+	derived isBuilding ifFalse: [ ^ false ].
+	self registerRecordCheck.
+	query := self indexQuery.
+	derived buildPosition ifNotNil: [ :position | query after: position ].
+	iterator := query iterator.
+	elementIds := Set new.
+	count := 0.
+	[ count < anInteger and: [ iterator atEnd not ] ] whileTrue: [ | element bytes objectId |
+		element := iterator next theNonSoilProxy.
+		bytes := self primaryKeyBytesOf: element.
+		objectId := self objectIdOf: element.
+		objectId isInitialized ifTrue: [ elementIds add: objectId ].
+		(derived keysFor: element primaryKey: bytes) do: [ :key |
+			(derived includesKey: key) ifFalse: [ self addKey: key objectId: objectId to: derived ] ].
+		last := bytes.
+		count := count + 1 ].
+	iterator atEnd
+		ifTrue: [ derived beComplete ]
+		ifFalse: [ derived buildPosition: last ].
+	transaction markDirty: derived.
+	transaction addCommitValidation: (SoilIndexPortionCheck indexId: index id elementIds: elementIds).
+	^ derived isBuilding
+]
+
 { #category : #accessing }
 SoilIndexedCollection >> derivedIndexes [
 	"the derived indexes"
@@ -143,7 +237,8 @@ SoilIndexedCollection >> index: aDictionary selector: aSymbol [
 
 { #category : #accessing }
 SoilIndexedCollection >> indexFor: aSelector [
-	"the derived index on the property, nil if there is none. The primary is not one of them"
+	"the derived index on the property, nil if there is none, one that is building included. The primary is
+	not one of them"
 	^ derivedIndexes
 		detect: [ :each | each selector = aSelector asSymbol ]
 		ifNone: [ nil ]
@@ -179,6 +274,14 @@ SoilIndexedCollection >> newWrittenKeysFor: aJournal [
 		(each isKindOf: SoilRemoveKeyEntry) ifTrue: [
 			(ids includes: each id) ifTrue: [ keys removeKey: each key at: each id objectId: each oldValue ] ] ].
 	^ keys
+]
+
+{ #category : #private }
+SoilIndexedCollection >> noteMissingKey: aKey in: anIndex [
+	"anIndex, which is building, does not hold aKey and the transaction wanted to take it out. It lets be, and
+	fails its commit if the build puts the key in meanwhile, see SoilIndexKeyMissingCheck"
+	transaction ifNil: [ ^ self ].
+	transaction addCommitValidation: (SoilIndexKeyMissingCheck indexId: anIndex id key: (anIndex indexKey: aKey))
 ]
 
 { #category : #private }
@@ -221,6 +324,14 @@ SoilIndexedCollection >> query [
 	^ SoilQuery on: self
 ]
 
+{ #category : #accessing }
+SoilIndexedCollection >> readableIndexFor: aSelector [
+	"the derived index on the property that holds every element, nil if there is none or it is building yet"
+	^ derivedIndexes
+		detect: [ :each | each selector = aSelector asSymbol and: [ each isBuilding not ] ]
+		ifNone: [ nil ]
+]
+
 { #category : #importing }
 SoilIndexedCollection >> rebuildDerivedIndexes [
 	"fills the derived indexes from the index of the collection, as #addIndex: does for a new one. For a
@@ -229,7 +340,8 @@ SoilIndexedCollection >> rebuildDerivedIndexes [
 	anything is written to it"
 	derivedIndexes do: [ :each |
 		(self entriesOf: each elementIds: Set new) do: [ :entry |
-			self addKey: entry key objectId: entry value to: each ] ]
+			self addKey: entry key objectId: entry value to: each ].
+		each isBuilding ifTrue: [ each beComplete ] ]
 ]
 
 { #category : #private }
@@ -264,8 +376,8 @@ SoilIndexedCollection >> rememberRemovedKey: aKey objectId: anObjectId in: anInd
 SoilIndexedCollection >> remove: anObject [
 	"takes anObject out of the primary and of every derived index, every entry of a multi key index. The keys
 	are computed from the object as it is now, so a key attribute that was changed without #update: finds no
-	entry and the removal is refused with a SoilKeyNotPresent. Every index is checked before any entry
-	is removed, so a refused removal leaves the element in all of them. The object itself stays
+	entry and the removal is refused with a SoilKeyNotPresent, except in an index that is building, which may not hold it yet, see
+	#addIndexInBackground:. Every index is checked before any entry is removed, so a refused removal leaves the element in all of them. The object itself stays
 	in the database, only its entries go; what happens to its record is up to the garbage collection"
 	| value primaryKey keys objectId |
 	index ifNil: [ ^ SoilUnsupportedError signal: 'the collection has no index' ].
@@ -282,7 +394,8 @@ SoilIndexedCollection >> remove: anObject [
 			signal ].
 	derivedIndexes with: keys do: [ :each :eachKeys |
 		eachKeys do: [ :key |
-			(each holdsKey: key objectId: objectId) ifFalse: [
+			"an index that is building does not hold the entry yet, see #removeKey:objectId:from:"
+			((each holdsKey: key objectId: objectId) or: [ each isBuilding ]) ifFalse: [
 				SoilKeyNotPresent new
 					indexSelector: each selector;
 					key: key;
@@ -388,7 +501,11 @@ SoilIndexedCollection >> oldKeysOf: anObject objectId: anObjectId [
 { #category : #private }
 SoilIndexedCollection >> removeKey: aKey objectId: anObjectId from: anIndex [
 	"takes the entry out of a derived index and remembers it, see #writtenKeys. This is the only place the
-	collection removes a key from a derived index"
+	collection removes a key from a derived index. An index that is building may not hold the entry yet, as the
+	build has not been there: nothing is taken out then, and the commit fails if the build puts the entry in
+	meanwhile, see #noteMissingKey:in:"
+	(anIndex isBuilding and: [ (anIndex holdsKey: aKey objectId: anObjectId) not ]) ifTrue: [
+		^ self noteMissingKey: aKey in: anIndex ].
 	anIndex removeKey: aKey.
 	self rememberRemovedKey: (anIndex indexKey: aKey) objectId: anObjectId in: anIndex
 ]
@@ -451,20 +568,22 @@ SoilIndexedCollection >> update: anObject [
 			elementId: value;
 			signal ].
 	derivedIndexes with: oldKeys do: [ :each :old |
-		"an index that is not multi key holds the element under one key, which has to be there"
-		(old isEmpty and: [ each isMultiKey not ]) ifTrue: [
-			SoilKeyNotPresent new
-				indexSelector: each selector;
-				key: primaryBytes;
-				elementId: value;
-				signal ].
-		old do: [ :oldKey |
-			(each holdsKey: oldKey objectId: objectId) ifFalse: [
+		"an index that is not multi key holds the element under one key, which has to be there. One that is
+		building is not complete, what it does not hold is left alone, see #removeKey:objectId:from:"
+		each isBuilding ifFalse: [
+			(old isEmpty and: [ each isMultiKey not ]) ifTrue: [
 				SoilKeyNotPresent new
 					indexSelector: each selector;
-					key: (oldKey asByteArrayOfSize: each layout keySize);
+					key: primaryBytes;
 					elementId: value;
-					signal ] ] ].
+					signal ].
+			old do: [ :oldKey |
+				(each holdsKey: oldKey objectId: objectId) ifFalse: [
+					SoilKeyNotPresent new
+						indexSelector: each selector;
+						key: (oldKey asByteArrayOfSize: each layout keySize);
+						elementId: value;
+						signal ] ] ] ].
 	"for each derived index the keys to take out, the keys to put in and the keys it holds the element under afterwards"
 	changes := (1 to: derivedIndexes size) collect: [ :i | | each now old |
 		each := derivedIndexes at: i.
