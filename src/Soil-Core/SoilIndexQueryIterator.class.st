@@ -59,6 +59,12 @@ SoilIndexQueryIterator >> backwardBound [
 		ifFalse: [ bound ]
 ]
 
+{ #category : #accessing }
+SoilIndexQueryIterator >> attributeOf: anObject [
+	"the value of anObject the last hit came by, for an index with several values per element"
+	^ lastKey ifNotNil: [ :key | query index valueIn: anObject forKey: key ]
+]
+
 { #category : #enumerating }
 SoilIndexQueryIterator >> do: aBlock [
 	| next |

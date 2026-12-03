@@ -16,6 +16,11 @@ their primary key. The comparison is data, the predicate is anything that unders
 the rest at the object. The order of the result is that of the property by its SoilKeyEncoding, then that
 of the primary key. The position is exclusive, offset and limit count hits.
 
+A property that answers a collection of values, as the selector of a multi key index does, is declared with
+#beMultiKey: every value is a hit, an element comes once for each value that fits. With an index on the property
+the index says so; a read without an index has to be told, it cannot see it. #position names the value the
+hit came by.
+
 A query can be kept and used again. It brings its own encoding with #encoding: for a read without an index.
 
 It reads forwards unless it is told #backwards. A backward query reads the same elements in the reverse order,
@@ -36,7 +41,8 @@ Class {
 		'backward',
 		'offset',
 		'limit',
-		'encoding'
+		'encoding',
+		'multiKey'
 	],
 	#category : #'Soil-Core-Query'
 }
@@ -66,6 +72,13 @@ SoilQuery >> after: aSoilQueryPosition [
 SoilQuery >> backwards [
 	"read in the reverse order"
 	backward := true
+]
+
+{ #category : #accessing }
+SoilQuery >> beMultiKey [
+	"the property answers a collection of values, each of them is a hit. A read through an index does not
+	need to be told, the index knows, a read of the primary does"
+	multiKey := true
 ]
 
 { #category : #accessing }
@@ -164,6 +177,12 @@ SoilQuery >> initialize [
 { #category : #testing }
 SoilQuery >> isBackward [
 	^ backward
+]
+
+{ #category : #testing }
+SoilQuery >> isMultiKey [
+	"whether the property answers a collection of values, see #beMultiKey"
+	^ multiKey == true
 ]
 
 { #category : #reading }

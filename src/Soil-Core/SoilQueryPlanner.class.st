@@ -88,9 +88,10 @@ SoilQueryPlanner >> plan: aSoilQuery [
 	(property isNil or: [ property == collection indexSelector ]) ifTrue: [
 		^ self queryOnIndexFor: aSoilQuery ].
 	index := collection indexFor: property.
-	^ index
-		ifNil: [ SoilFullScanQuery on: aSoilQuery in: collection ]
-		ifNotNil: [ self indexQueryFor: aSoilQuery on: index ]
+	index ifNil: [ ^ SoilFullScanQuery on: aSoilQuery in: collection ].
+	(aSoilQuery isMultiKey and: [ index isMultiKey not ]) ifTrue: [
+		^ SoilUnsupportedError signal: 'the query takes #' , property asString , ' as a collection of values, the index on it holds one key per element' ].
+	^ self indexQueryFor: aSoilQuery on: index
 ]
 
 { #category : #private }

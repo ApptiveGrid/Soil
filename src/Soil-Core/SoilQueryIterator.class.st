@@ -27,6 +27,18 @@ SoilQueryIterator >> atEnd [
 	^ iterator atEnd
 ]
 
+{ #category : #private }
+SoilQueryIterator >> attributeOfLast [
+	"the value of the property the hit delivered last comes by. The value the element has, but for a
+	property with several values: the one the hit was found by"
+	| selector index |
+	selector := query property.
+	index := query collection indexFor: selector.
+	((index ifNil: [ query isMultiKey ] ifNotNil: [ index isMultiKey ]) )
+		ifFalse: [ ^ last perform: selector ].
+	^ iterator attributeOf: last
+]
+
 { #category : #enumerating }
 SoilQueryIterator >> do: aBlock [
 	iterator do: [ :each |
@@ -57,15 +69,16 @@ SoilQueryIterator >> next: anInteger [
 
 { #category : #accessing }
 SoilQueryIterator >> position [
-	"the place of the hit delivered last, as values: its property and its primary value"
+	"the place of the hit delivered last, as values: its property and its primary value. For a property
+	with several values per element the value the hit was found by"
 	| indexSelector |
 	last ifNil: [ ^ nil ].
 	indexSelector := query collection indexSelector.
 	^ query property
 		ifNil: [ SoilQueryPosition primary: (last perform: indexSelector) ]
-		ifNotNil: [ :selector |
+		ifNotNil: [
 			SoilQueryPosition
-				attribute: (last perform: selector)
+				attribute: self attributeOfLast
 				primary: (last perform: indexSelector) ]
 ]
 
