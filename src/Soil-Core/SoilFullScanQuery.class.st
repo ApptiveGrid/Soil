@@ -11,6 +11,11 @@ and only then applies the position, the offset and the limit.
 
 Equality and order are those of the encoding of the query, the standard one unless it brings another. A
 value that the encoding refuses, nil for one, is an error, as it is when it is put into an index.
+
+A query that is declared #beMultiKey reads a property that answers a collection of values. Every value that
+fits is a hit, so an element comes once for each, with the value it came by, and #count counts those hits as
+well. Equal values of one element are one value. Such a query is always read the long way: all hits are collected
+and sorted by the value and the primary key, and #iterator answers the value of a hit with #attributeOf:.
 "
 Class {
 	#name : #SoilFullScanQuery,
@@ -32,9 +37,16 @@ SoilFullScanQuery class >> on: aSoilQuery in: aSoilIndexedCollection [
 { #category : #reading }
 SoilFullScanQuery >> count [
 	"how many objects comparison and predicate let through, whatever position, offset and limit say"
-	^ (self indexQuery
+	| hits |
+	query isMultiKey ifFalse: [
+		^ (self indexQuery
+			predicate: self hitBlock;
+			yourself) count ].
+	hits := 0.
+	(self indexQuery
 		predicate: self hitBlock;
-		yourself) count
+		yourself) iterator do: [ :each | hits := hits + (self matchingValuesOf: each) size ].
+	^ hits
 ]
 
 { #category : #private }
@@ -44,42 +56,36 @@ SoilFullScanQuery >> encoding [
 
 { #category : #private }
 SoilFullScanQuery >> hitBlock [
-	"true for an object that satisfies comparison and predicate of the query"
-	| encoding comparison property predicate |
-	encoding := self encoding.
-	comparison := query comparison.
-	property := query property.
+	"true for an object that satisfies comparison and predicate of the query. For a query on a property with
+	several values: with at least one of its values"
+	| predicate |
 	predicate := query predicate.
 	^ [ :each |
-		(comparison isNil or: [
-			[ comparison matches: (each perform: property) encoding: encoding ]
-				on: SoilUnsupportedError
-				do: [ :error |
-					SoilUnsupportedError signal: 'property #' , property asString , ' of ' , each printString , ': ' , error messageText ] ])
+		(self matchingValuesOf: each) notEmpty
 			and: [ predicate isNil or: [ (predicate value: each) == true ] ] ]
 ]
 
 { #category : #private }
-SoilFullScanQuery >> isHit: anObject after: aPosition [
-	"whether anObject comes after the position: by the property, then by the primary key"
+SoilFullScanQuery >> isHit: anObject with: aValue after: aPosition [
+	"whether the hit of anObject by aValue comes after the position: by the property, then by the primary key"
 	| order |
 	query property ifNotNil: [ :property |
 		aPosition attribute isNil ifTrue: [
 			^ SoilUnsupportedError signal: 'a position without a value of the property cannot start a query on #' , property asString ].
-		order := self encoding compare: (anObject perform: property) with: aPosition attribute.
+		order := self encoding compare: aValue with: aPosition attribute.
 		order = 0 ifFalse: [ ^ order > 0 ] ].
 	^ (collection primaryIndexKeyOf: (anObject perform: collection indexSelector))
 		> (collection primaryIndexKeyOf: aPosition primary)
 ]
 
 { #category : #private }
-SoilFullScanQuery >> isHit: anObject before: aPosition [
-	"whether anObject comes before the position: by the property, then by the primary key"
+SoilFullScanQuery >> isHit: anObject with: aValue before: aPosition [
+	"whether the hit of anObject by aValue comes before the position: by the property, then by the primary key"
 	| order |
 	query property ifNotNil: [ :property |
 		aPosition attribute isNil ifTrue: [
 			^ SoilUnsupportedError signal: 'a position without a value of the property cannot start a query on #' , property asString ].
-		order := self encoding compare: (anObject perform: property) with: aPosition attribute.
+		order := self encoding compare: aValue with: aPosition attribute.
 		order = 0 ifFalse: [ ^ order < 0 ] ].
 	^ (collection primaryIndexKeyOf: (anObject perform: collection indexSelector))
 		< (collection primaryIndexKeyOf: aPosition primary)
@@ -87,8 +93,9 @@ SoilFullScanQuery >> isHit: anObject before: aPosition [
 
 { #category : #private }
 SoilFullScanQuery >> isOrderedByPrimaryKey [
-	"whether the primary key order is the order asked for: all hits have the one value of an equal comparison"
-	^ query comparison notNil and: [ query comparison isEqual ]
+	"whether the primary key order is the order asked for: all hits have the one value of an equal comparison.
+	A property with several values is read the long way"
+	^ query isMultiKey not and: [ query comparison notNil and: [ query comparison isEqual ] ]
 ]
 
 { #category : #reading }
@@ -99,15 +106,38 @@ SoilFullScanQuery >> iterator [
 ]
 
 { #category : #private }
-SoilFullScanQuery >> orderOf: anObject before: another [
-	"whether anObject comes before another: by the property through the encoding, then by the primary key"
-	| property indexSelector order |
+SoilFullScanQuery >> matchingValuesOf: anObject [
+	"the values of the property of anObject that the comparison lets through, equal values once, in the order
+	the object has them. One for a property with one value, none when it does not fit"
+	| encoding comparison property values |
+	encoding := self encoding.
+	comparison := query comparison.
 	property := query property.
+	values := query isMultiKey
+		ifTrue: [ self valuesOf: anObject ]
+		ifFalse: [ { anObject perform: property } ].
+	^ (values select: [ :each |
+		comparison isNil or: [
+			[ comparison matches: each encoding: encoding ]
+				on: SoilUnsupportedError
+				do: [ :error |
+					SoilUnsupportedError signal: 'property #' , property asString , ' of ' , anObject printString , ': ' , error messageText ] ] ])
+		inject: OrderedCollection new
+		into: [ :kept :each |
+			(kept anySatisfy: [ :other | (encoding compare: other with: each) = 0 ]) ifFalse: [ kept add: each ].
+			kept ]
+]
+
+{ #category : #private }
+SoilFullScanQuery >> orderOf: aHit before: anotherHit [
+	"whether the hit aHit, an association of an object and the value it comes by, comes before anotherHit: by the
+	value through the encoding, then by the primary key"
+	| indexSelector order |
 	indexSelector := collection indexSelector.
-	order := self encoding compare: (anObject perform: property) with: (another perform: property).
+	order := self encoding compare: aHit value with: anotherHit value.
 	order = 0 ifFalse: [ ^ order < 0 ].
-	^ (collection primaryIndexKeyOf: (anObject perform: indexSelector))
-		< (collection primaryIndexKeyOf: (another perform: indexSelector))
+	^ (collection primaryIndexKeyOf: (aHit key perform: indexSelector))
+		< (collection primaryIndexKeyOf: (anotherHit key perform: indexSelector))
 ]
 
 { #category : #private }
@@ -124,23 +154,28 @@ SoilFullScanQuery >> setQuery: aSoilQuery collection: aSoilIndexedCollection [
 
 { #category : #private }
 SoilFullScanQuery >> sortedIterator [
-	"reads every hit, sorts, then drops what is before the position and applies offset and limit"
+	"reads every hit, sorts, then drops what is before the position and applies offset and limit. A hit is an
+	object and the value it comes by"
 	| hits sorted |
-	hits := (self indexQuery
+	hits := OrderedCollection new.
+	(self indexQuery
 		predicate: self hitBlock;
-		yourself) iterator upToEnd.
+		yourself) iterator do: [ :each |
+			(self matchingValuesOf: each) do: [ :value | hits add: each -> value ] ].
 	sorted := hits asArray sort: [ :one :other | self orderOf: one before: other ].
 	query start ifNotNil: [ :position |
 		sorted := sorted select: [ :each |
 			query isBackward
-				ifTrue: [ self isHit: each before: position ]
-				ifFalse: [ self isHit: each after: position ] ] ].
+				ifTrue: [ self isHit: each key with: each value before: position ]
+				ifFalse: [ self isHit: each key with: each value after: position ] ] ].
 	query isBackward ifTrue: [ sorted := sorted reversed ].
 	sorted := query offset
 		ifNil: [ sorted ]
 		ifNotNil: [ :offset | sorted allButFirst: (offset min: sorted size) ].
 	query limit ifNotNil: [ :limit | sorted := sorted first: (limit min: sorted size) ].
-	^ SoilFullScanIterator on: sorted
+	^ SoilFullScanIterator
+		on: (sorted collect: [ :each | each key ])
+		attributes: (sorted collect: [ :each | each value ])
 ]
 
 { #category : #private }
@@ -159,4 +194,16 @@ SoilFullScanQuery >> unsortedIterator [
 			ifTrue: [ indexQuery before: key ]
 			ifFalse: [ indexQuery after: key ] ].
 	^ indexQuery iterator
+]
+
+{ #category : #private }
+SoilFullScanQuery >> valuesOf: anObject [
+	"the values of the property of anObject for a query that takes it as a collection of values. Not nil,
+	not a string or a byte array, which are collections of other things"
+	| values |
+	values := anObject perform: query property.
+	(values isCollection and: [ values isString not and: [ values isByteArray not ] ]) ifFalse: [
+		^ SoilUnsupportedError signal: 'property #' , query property asString , ' of ' , anObject printString
+			, ' is no collection of values: ' , values printString ].
+	^ values
 ]

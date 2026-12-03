@@ -9,6 +9,12 @@ derived index with #keySize:, the value size is always 8 (a SoilObjectId).
 The index is connected on first use, see #index, like the index of a SoilIndexedDictionary.
 Before the creating transaction commits it lives in memory only; the journal entry
 written in #soilBasicSerialize: creates the file when the transaction commits.
+
+A multi key index is declared with #beMultiKey or #multiKeySelector:keySize:. Its selector answers a
+collection of values, not one, and an element has one entry for each of them, keyed by the value and
+the primary key of the element. The collection may be empty, the element has no entry then. Equal
+values are one entry. A string or a byte array is no collection of values, it is refused, as is nil.
+Only a non-unique index can be multi key.
 "
 Class {
 	#name : #SoilDerivedIndex,
@@ -19,10 +25,20 @@ Class {
 		'index',
 		'layout',
 		'segment',
-		'transaction'
+		'transaction',
+		'multiKey'
 	],
 	#category : #'Soil-Core-Index-Common'
 }
+
+{ #category : #'instance creation' }
+SoilDerivedIndex class >> multiKeySelector: aSymbol keySize: anInteger [
+	"an index whose selector answers a collection of values, an entry for each, see #beMultiKey"
+	^ (self selector: aSymbol)
+		beMultiKey;
+		keySize: anInteger;
+		yourself
+]
 
 { #category : #'instance creation' }
 SoilDerivedIndex class >> selector: aSymbol [
@@ -98,8 +114,19 @@ SoilDerivedIndex >> at: aValue ifAbsent: aBlock [
 ]
 
 { #category : #initialization }
+SoilDerivedIndex >> beMultiKey [
+	"the selector answers a collection of values and the element has an entry for each of them. Only
+	for an index that is not unique, a unique index with several keys per element is not supported"
+	self isUnique ifTrue: [
+		^ SoilUnsupportedError signal: 'derived index on #' , selector asString , ': a unique index cannot hold several keys per element' ].
+	multiKey := true
+]
+
+{ #category : #initialization }
 SoilDerivedIndex >> beUnique [
 	"every object has its own value: the key is the attribute alone, without the primary key"
+	self isMultiKey ifTrue: [
+		^ SoilUnsupportedError signal: 'derived index on #' , selector asString , ': a unique index cannot hold several keys per element' ].
 	layout := SoilDerivedKeyLayout
 		keySize: layout keySize
 		unique: true
@@ -192,6 +219,13 @@ SoilDerivedIndex >> find: aValue [
 ]
 
 { #category : #testing }
+SoilDerivedIndex >> isMultiKey [
+	"whether the selector answers a collection of values. Nil for an index that was written before
+	there were such, which is not"
+	^ multiKey == true
+]
+
+{ #category : #testing }
 SoilDerivedIndex >> isUnique [
 	^ layout isUnique
 ]
@@ -199,10 +233,15 @@ SoilDerivedIndex >> isUnique [
 { #category : #accessing }
 SoilDerivedIndex >> keyFor: anObject primaryKey: aByteArray [
 	"the key of anObject, a ByteArray of the whole key size. The attribute may not be
-	indexable, the error says index and value"
-	| value |
-	value := anObject perform: selector.
-	^ [ layout keyFor: value primaryKey: aByteArray ]
+	indexable, the error says index and value. For an index that is not multi key"
+	^ self keyForValue: (anObject perform: selector) primaryKey: aByteArray
+]
+
+{ #category : #accessing }
+SoilDerivedIndex >> keyForValue: aValue primaryKey: aByteArray [
+	"the key of the entry of the element with primary key aByteArray for the value aValue, a
+	ByteArray of the whole key size"
+	^ [ layout keyFor: aValue primaryKey: aByteArray ]
 		on: SoilUnsupportedError
 		do: [ :error |
 			SoilUnsupportedError signal: 'derived index on #' , selector asString , ': ' , error messageText ]
@@ -223,6 +262,28 @@ SoilDerivedIndex >> keySize: anInteger [
 		keySize: anInteger
 		unique: layout isUnique
 		primaryKeySize: layout primaryKeySize
+]
+
+{ #category : #accessing }
+SoilDerivedIndex >> keysFor: anObject primaryKey: aByteArray [
+	"the keys of all entries of anObject, each a ByteArray of the whole key size, in the order of the
+	values. One key for an index that is not multi key. For a multi key index one for each value, equal
+	values are one, and none for an empty collection. All keys are built before one is answered, so a
+	value that cannot be indexed is an error for the element"
+	| values keys seen |
+	self isMultiKey ifFalse: [ ^ { self keyFor: anObject primaryKey: aByteArray } ].
+	values := anObject perform: selector.
+	(values isCollection and: [ values isString not and: [ values isByteArray not ] ]) ifFalse: [
+		^ SoilUnsupportedError signal: 'derived index on #' , selector asString , ': a multi key index needs a collection of values, not '
+			, values printString ].
+	keys := OrderedCollection new.
+	seen := Set new.
+	values do: [ :each | | key |
+		key := self keyForValue: each primaryKey: aByteArray.
+		(seen includes: key) ifFalse: [
+			seen add: key.
+			keys add: key ] ].
+	^ keys
 ]
 
 { #category : #accessing }
@@ -361,6 +422,18 @@ SoilDerivedIndex >> soilMaterialized: aMaterializer [
 	from. It is connected when it is first used, see #index"
 	transaction := aMaterializer transaction.
 	segment := aMaterializer segment
+]
+
+{ #category : #accessing }
+SoilDerivedIndex >> valueIn: anObject forKey: aKey [
+	"the value of anObject that the entry under aKey stands for, nil if there is none. For a multi key
+	index, whose selector answers several, a hit of a query comes by one of them"
+	| bytes primaryKey |
+	bytes := aKey asByteArrayOfSize: layout keySize.
+	primaryKey := bytes last: layout primaryKeySize.
+	^ (anObject perform: selector) asArray
+		detect: [ :each | (self keyForValue: each primaryKey: primaryKey) = bytes ]
+		ifNone: [ nil ]
 ]
 
 { #category : #accessing }

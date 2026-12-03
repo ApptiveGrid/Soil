@@ -1,7 +1,7 @@
 "
 Tests for the keys a SoilIndexedCollection remembers it wrote in a transaction, see SoilWrittenIndexKeys.
-The written keys have to answer what the search of the journal of the transaction answered, the last add of a key for an
-index and an element: #assertWrittenKeysMatchJournalFor: asks both after every step.
+The written keys have to answer what the entries of the journal of the transaction add up to, in their order, the keys
+added for an index and an element and not removed since: #assertWrittenKeysMatchJournalFor: asks both after every step.
 "
 Class {
 	#name : #SoilIndexedCollectionWrittenKeysTest,
@@ -14,14 +14,14 @@ Class {
 
 { #category : #helpers }
 SoilIndexedCollectionWrittenKeysTest >> assertWrittenKeysMatchJournalFor: aPerson in: aTransaction [
-	"the written keys and the search of the journal answer the same for every index. Answers the key of the primary"
+	"the written keys and what the journal adds up to answer the same for every index"
 	| collection objectId |
 	collection := aTransaction root.
 	objectId := collection objectIdOf: aPerson.
 	({ collection index } , collection derivedIndexes) do: [ :each |
 		self
 			assert: (collection writtenKeys at: each id objectId: objectId ifAbsent: [ nil ])
-			equals: (self journalKeyIn: each of: objectId in: aTransaction) ]
+			equals: (self journalKeysIn: each of: objectId in: aTransaction) ]
 ]
 
 { #category : #helpers }
@@ -39,17 +39,27 @@ SoilIndexedCollectionWrittenKeysTest >> idsFound: aValue in: aTransaction by: aS
 ]
 
 { #category : #helpers }
-SoilIndexedCollectionWrittenKeysTest >> journalKeyIn: anIndex of: anObjectId in: aTransaction [
-	"the search the collection used to make: the key of the last entry the transaction added to anIndex
-	for the element, or nil. A new element is told apart by the identity of its object id"
-	^ (aTransaction journal entries reverse
-		detect: [ :each |
-			(each isKindOf: SoilAddKeyEntry) and: [
-				each id = anIndex id and: [
-					each value == anObjectId or: [
-						anObjectId isInitialized and: [ each value = anObjectId ] ] ] ] ]
-		ifNone: [ nil ])
-		ifNotNil: [ :entry | entry key ]
+SoilIndexedCollectionWrittenKeysTest >> journalKeysIn: anIndex of: anObjectId in: aTransaction [
+	"what the entries of the journal add up to for anIndex and the element, in their order: the keys added and
+	not removed again, nil if the journal has no entry for it. A new element is told apart by the identity of its
+	object id"
+	| keys found |
+	keys := Set new.
+	found := false.
+	aTransaction journal entries do: [ :each |
+		((each isKindOf: SoilAddKeyEntry) and: [
+			each id = anIndex id and: [
+				each value == anObjectId or: [
+					anObjectId isInitialized and: [ each value = anObjectId ] ] ] ]) ifTrue: [
+			found := true.
+			keys add: each key ].
+		((each isKindOf: SoilRemoveKeyEntry) and: [
+			each id = anIndex id and: [
+				each oldValue == anObjectId or: [
+					anObjectId isInitialized and: [ each oldValue = anObjectId ] ] ] ]) ifTrue: [
+			found := true.
+			keys remove: each key ifAbsent: [ ] ] ].
+	^ found ifTrue: [ keys ]
 ]
 
 { #category : #helpers }
@@ -186,7 +196,7 @@ SoilIndexedCollectionWrittenKeysTest >> testChangedRemovedAndAddedAgain [
 	tx root update: person.
 	self assertWrittenKeysMatchJournalFor: person in: tx.
 	tx root remove: person.
-	"a removal is not remembered, as the search of the journal did not look at it"
+	"the removal is remembered, as the journal holds it"
 	self assertWrittenKeysMatchJournalFor: person in: tx.
 	again := self newPersonNamed: 'Jane' surname: 'Poe' id: 'p1'.
 	tx root add: again.
