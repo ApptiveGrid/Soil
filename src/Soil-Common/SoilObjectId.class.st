@@ -73,7 +73,20 @@ SoilObjectId >> acceptSoil: aSoilVisitor [
 
 { #category : #converting }
 SoilObjectId >> asByteArray [
-	^ (segment asByteArrayOfSize: 2), (index asByteArrayOfSize: 6)
+	| bytes |
+	bytes := ByteArray new: 8.
+	"segment: 2 bytes, big-endian"
+	bytes
+		at: 1 put: ((segment bitShift: -8) bitAnd: 16rFF);
+		at: 2 put: (segment bitAnd: 16rFF);
+	"index: 6 bytes, big-endian"
+		at: 3 put: ((index bitShift: -40) bitAnd: 16rFF);
+		at: 4 put: ((index bitShift: -32) bitAnd: 16rFF);
+		at: 5 put: ((index bitShift: -24) bitAnd: 16rFF);
+		at: 6 put: ((index bitShift: -16) bitAnd: 16rFF);
+		at: 7 put: ((index bitShift: -8) bitAnd: 16rFF);
+		at: 8 put: (index bitAnd: 16rFF).
+	^ bytes
 ]
 
 { #category : #converting }

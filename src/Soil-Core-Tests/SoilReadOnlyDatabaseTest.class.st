@@ -133,6 +133,26 @@ SoilReadOnlyDatabaseTest >> tearDown [
 ]
 
 { #category : #tests }
+SoilReadOnlyDatabaseTest >> testAReaderOpensPastACommitThatIsNotCheckpointed [
+	"entries past the last checkpoint are what a writer leaves between its journal and its
+	checkpoint, on every commit. A reader cannot tell that from a writer that broke off, and
+	refusing them failed the open of a database being written whenever it came in between.
+	The reader opens, writes nothing, and reads the database as it is on disk"
+
+	| before txn |
+	self writeSecondTransactionWithoutItsCheckpoint.
+	soil close.
+	before := self fileSizes.
+	readOnly := Soil path: 'soil-tests'.
+	readOnly readOnly: true.
+	readOnly open.
+	txn := readOnly newReadOnlyTransaction.
+	self assert: txn root equals: (OrderedCollection with: #first with: #second with: #third).
+	txn abort.
+	self assert: self fileSizes equals: before
+]
+
+{ #category : #tests }
 SoilReadOnlyDatabaseTest >> testAReaderReadsARecordAppendedAfterItsStreamKnewTheFile [
 	"the metabase check reads a database the base keeps appending to. Over NFS the
 	stream of its objects file knows the file as long as the client last cached it.
@@ -209,6 +229,22 @@ SoilReadOnlyDatabaseTest >> testARecordThatDoesNotArriveIsUnreadableAfterTheWait
 ]
 
 { #category : #tests }
+SoilReadOnlyDatabaseTest >> testAWriteThroughARecordIsNamedLikeEveryOther [
+	"#markDirty: and #prepareCommit answer a write attempt by the same rule - ignore it,
+	or name it. #addRecord: used to answer with a doesNotUnderstand, so a caller that had
+	asked for errors learned the name of a missing method instead of what it had done."
+
+	| strategy record |
+	strategy := SoilReadOnlyStrategy new.
+	record := SoilNewClusterVersion new object: Object new; yourself.
+	strategy addRecord: record.
+	strategy errorOnWriteAttempts.
+	self
+		should: [ strategy addRecord: record ]
+		raise: SoilWriteOnReadOnlyTransaction
+]
+
+{ #category : #tests }
 SoilReadOnlyDatabaseTest >> testCanRecoverIsFalseWhenReadOnly [
 	"the two reasons not to recover are independent: the flag, and the medium"
 
@@ -256,92 +292,6 @@ SoilReadOnlyDatabaseTest >> testDamagedDatabaseSignalsRatherThanWriting [
 	readOnly readOnly: true.
 	self should: [ readOnly open ] raise: SoilDatabaseNeedsRecovery.
 	self assert: self fileSizes equals: before
-]
-
-{ #category : #tests }
-SoilReadOnlyDatabaseTest >> testAReaderOpensPastACommitThatIsNotCheckpointed [
-	"entries past the last checkpoint are what a writer leaves between its journal and its
-	checkpoint, on every commit. A reader cannot tell that from a writer that broke off, and
-	refusing them failed the open of a database being written whenever it came in between.
-	The reader opens, writes nothing, and reads the database as it is on disk"
-
-	| before txn |
-	self writeSecondTransactionWithoutItsCheckpoint.
-	soil close.
-	before := self fileSizes.
-	readOnly := Soil path: 'soil-tests'.
-	readOnly readOnly: true.
-	readOnly open.
-	txn := readOnly newReadOnlyTransaction.
-	self assert: txn root equals: (OrderedCollection with: #first with: #second with: #third).
-	txn abort.
-	self assert: self fileSizes equals: before
-]
-
-{ #category : #tests }
-SoilReadOnlyDatabaseTest >> testTheCheckLetsAHealthyDatabasePass [
-
-	soil close.
-	readOnly := Soil path: 'soil-tests'.
-	readOnly readOnly: true.
-	readOnly open.
-	self shouldnt: [ readOnly checkForRecovery ] raise: SoilDatabaseNeedsRecovery
-]
-
-{ #category : #tests }
-SoilReadOnlyDatabaseTest >> testTheCheckRefusesWhatTheOpenReadPast [
-	"a reader that must not take an unreplayed journal for the database - a backup would
-	preserve it - asks after the open, and is refused the way the open used to refuse"
-
-	| error |
-	self writeSecondTransactionWithoutItsCheckpoint.
-	soil close.
-	readOnly := Soil path: 'soil-tests'.
-	readOnly readOnly: true.
-	readOnly open.
-	error := [ readOnly checkForRecovery. nil ]
-		on: SoilDatabaseNeedsRecovery
-		do: [ :each | each ].
-	self assert: error notNil.
-	self assert: (error reason includesSubstring: 'past the last checkpoint')
-]
-
-{ #category : #tests }
-SoilReadOnlyDatabaseTest >> testTheRefusalSaysWhyRecoveryIsNeeded [
-	"'needs recovery' alone does not say enough to decide anything. Three different
-	states answer yes - the journal runs past the checkpoint, the checkpoint does not
-	read back, its fragment file is gone - and they call for different repairs, so the
-	one that was found is in the message. #open refuses the last two; the first is
-	refused by Soil>>checkForRecovery"
-
-	| error |
-	self writeSecondTransaction.
-	soil close.
-	self damageJournal.
-	readOnly := Soil path: 'soil-tests'.
-	readOnly readOnly: true.
-	error := [ readOnly open. nil ]
-		on: SoilDatabaseNeedsRecovery
-		do: [ :each | each ].
-	self assert: error notNil.
-	self assert: error reason notNil.
-	self assert: (error messageText endsWith: error reason)
-]
-
-{ #category : #tests }
-SoilReadOnlyDatabaseTest >> testAWriteThroughARecordIsNamedLikeEveryOther [
-	"#markDirty: and #prepareCommit answer a write attempt by the same rule - ignore it,
-	or name it. #addRecord: used to answer with a doesNotUnderstand, so a caller that had
-	asked for errors learned the name of a missing method instead of what it had done."
-
-	| strategy record |
-	strategy := SoilReadOnlyStrategy new.
-	record := SoilNewClusterVersion new object: Object new; yourself.
-	strategy addRecord: record.
-	strategy errorOnWriteAttempts.
-	self
-		should: [ strategy addRecord: record ]
-		raise: SoilWriteOnReadOnlyTransaction
 ]
 
 { #category : #tests }
@@ -460,6 +410,56 @@ SoilReadOnlyDatabaseTest >> testRepairingWithWriteAccessThenReopeningReadOnly [
 	txn := readOnly newReadOnlyTransaction.
 	self assert: txn root equals: (OrderedCollection with: #first with: #second with: #third).
 	txn abort
+]
+
+{ #category : #tests }
+SoilReadOnlyDatabaseTest >> testTheCheckLetsAHealthyDatabasePass [
+
+	soil close.
+	readOnly := Soil path: 'soil-tests'.
+	readOnly readOnly: true.
+	readOnly open.
+	self shouldnt: [ readOnly checkForRecovery ] raise: SoilDatabaseNeedsRecovery
+]
+
+{ #category : #tests }
+SoilReadOnlyDatabaseTest >> testTheCheckRefusesWhatTheOpenReadPast [
+	"a reader that must not take an unreplayed journal for the database - a backup would
+	preserve it - asks after the open, and is refused the way the open used to refuse"
+
+	| error |
+	self writeSecondTransactionWithoutItsCheckpoint.
+	soil close.
+	readOnly := Soil path: 'soil-tests'.
+	readOnly readOnly: true.
+	readOnly open.
+	error := [ readOnly checkForRecovery. nil ]
+		on: SoilDatabaseNeedsRecovery
+		do: [ :each | each ].
+	self assert: error notNil.
+	self assert: (error reason includesSubstring: 'past the last checkpoint')
+]
+
+{ #category : #tests }
+SoilReadOnlyDatabaseTest >> testTheRefusalSaysWhyRecoveryIsNeeded [
+	"'needs recovery' alone does not say enough to decide anything. Three different
+	states answer yes - the journal runs past the checkpoint, the checkpoint does not
+	read back, its fragment file is gone - and they call for different repairs, so the
+	one that was found is in the message. #open refuses the last two; the first is
+	refused by Soil>>checkForRecovery"
+
+	| error |
+	self writeSecondTransaction.
+	soil close.
+	self damageJournal.
+	readOnly := Soil path: 'soil-tests'.
+	readOnly readOnly: true.
+	error := [ readOnly open. nil ]
+		on: SoilDatabaseNeedsRecovery
+		do: [ :each | each ].
+	self assert: error notNil.
+	self assert: error reason notNil.
+	self assert: (error messageText endsWith: error reason)
 ]
 
 { #category : #tests }

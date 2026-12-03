@@ -236,6 +236,17 @@ SoilDatabaseJournalTest >> testCreatingADatabaseLeavesAFragmentFileBehind [
 ]
 
 { #category : #tests }
+SoilDatabaseJournalTest >> testCurrentFragmentFileStaysWritable [
+	"read-write is reserved for the fragment file currently being written"
+	| readBack |
+	self addDictionaryRoot.
+	self assert: soil journal currentFragmentFile stream class equals: SoilLockableStream.
+	readBack := soil journal openFragmentFileNumber: 0.
+	[ self assert: readBack stream class equals: ZnBufferedReadStream ]
+		ensure: [ readBack close ]
+]
+
+{ #category : #tests }
 SoilDatabaseJournalTest >> testFragmentFileLostFromTheJournalIsRecreatedWithItsHeader [
 	"the file the last checkpoint names can be gone, and that is how recovery gets
 	to the journal. Writing to a name that is not there opens the file into
@@ -254,17 +265,6 @@ SoilDatabaseJournalTest >> testFragmentFileLostFromTheJournalIsRecreatedWithItsH
 			assert: (each path binaryReadStreamDo: [ :in | in next: each prefix size ])
 			equals: each prefix ] ]
 		ensure: [ reopened close ]
-]
-
-{ #category : #tests }
-SoilDatabaseJournalTest >> testCurrentFragmentFileStaysWritable [
-	"read-write is reserved for the fragment file currently being written"
-	| readBack |
-	self addDictionaryRoot.
-	self assert: soil journal currentFragmentFile stream class equals: SoilLockableStream.
-	readBack := soil journal openFragmentFileNumber: 0.
-	[ self assert: readBack stream class equals: ZnBufferedReadStream ]
-		ensure: [ readBack close ]
 ]
 
 { #category : #tests }

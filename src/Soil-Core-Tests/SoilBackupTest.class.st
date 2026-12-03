@@ -50,27 +50,37 @@ SoilBackupTest >> tearDown [
 ]
 
 { #category : #tests }
-SoilBackupTest >> testABackupOpensReadOnly [
-	"a backup is checked by opening it for reading, and that open refuses a database
-	whose last checkpoint does not read back. The copy's checkpoint has to be one in
-	its own journal, not the source's, whose fragments stay behind"
-	| tx backup tx2 |
+SoilBackupTest >> testABackupGetsThroughMoreCommitsThanTheJournalsKeptInMemory [
+	"the backup reads its indexes at its version from the journals of every commit
+	since then. With more commits during the copy than journals are kept in memory it
+	stopped on KeyNotFound; they are read from the fragment files now"
+	| tx dict visitor tx2 |
 	tx := soil newTransaction.
-	tx root: (SoilTestGraphRoot new nested: nil).
+	dict := (SoilIndexedDictionary newWithBackend: SoilSkipList)
+		keySize: 8;
+		maxLevel: 16.
+	tx root: dict.
+	dict at: #foo put: (SoilTestNestedObject new label: #beforeTheBackup).
 	tx commit.
-	1 to: 5 do: [ :each |
-		tx := soil newTransaction.
-		tx root nested: each printString.
-		tx markDirty: tx root.
-		tx commit ].
-	soil backupTo: self backupPath.
-	backup := Soil new
-		path: self backupPath;
-		readOnly: true;
-		open.
-	[ tx2 := backup newTransaction.
-	[ self assert: tx2 root nested equals: '5' ] ensure: [ tx2 abort ] ]
-		ensure: [ backup close ]
+	backupSoil := Soil createOnPath: self path, #backup.
+	visitor := SoilTestInterleavedBackupVisitor new
+		target: backupSoil;
+		beforeFirstIndex: [
+			| during |
+			during := soil newTransaction.
+			during root at: #foo put: (SoilTestNestedObject new label: #duringTheBackup).
+			during commit.
+			1 to: 25 do: [ :each |
+				during := soil newTransaction.
+				during root at: ('k', each printString) put: (SoilTestNestedObject new label: each).
+				during commit ] ];
+		yourself.
+	visitor backup: soil.
+	backupSoil close; open.
+	tx2 := backupSoil newTransaction.
+	[ self assert: (tx2 root at: #foo) label equals: #beforeTheBackup.
+	  self assert: (tx2 root at: #k1 ifAbsent: [ #absent ]) equals: #absent ]
+		ensure: [ tx2 abort ]
 ]
 
 { #category : #tests }
@@ -108,27 +118,29 @@ SoilBackupTest >> testABackupKeepsTheIndexAsItWasWhileCommitsGoOn [
 ]
 
 { #category : #tests }
-SoilBackupTest >> testABackupLeavesOutARegistryEntryThatPointsOutsideTheSegment [
-	"the backup of 65bba342 ended with 'no entry for object at 0:68719476736': a name
-	with four zero bytes too many and its id shifted by as many. The class had its
-	right entry besides"
-	| tx tx2 brokenName |
+SoilBackupTest >> testABackupKeepsTheValueAKeyHadAtItsVersion [
+	"a key overwritten after the backup's version points at an object that did not
+	exist at that version. Leaving such entries out lost the key from the copy,
+	although it was there at the version, with the value it had then"
+	| tx dict tx2 |
 	tx := soil newTransaction.
-	tx root: (SoilTestGraphRoot new nested: (SoilTestNestedObject new label: #one)).
+	dict := (SoilIndexedDictionary newWithBackend: SoilSkipList)
+		keySize: 8;
+		maxLevel: 16.
+	tx root: dict.
+	dict at: #foo put: (SoilTestNestedObject new label: #beforeThePin).
 	tx commit.
-	brokenName := 'SoilTestNestedObject', (String new: 4).
-	soil behaviorRegistry 
-		nameAt: brokenName 
-		put: (SoilObjectId segment: 0 index: 68719476736).
+	tx := soil newTransaction.
+	tx root at: #foo put: (SoilTestNestedObject new label: #afterThePin).
+	tx commit.
 	backupSoil := Soil createOnPath: self path, #backup.
 	SoilBackupVisitor new
 		target: backupSoil;
+		version: 1;
 		backup: soil.
 	backupSoil close; open.
-	self assert: (backupSoil behaviorRegistry nameAt: brokenName ifAbsent: [ nil ]) isNil.
-	self assert: (backupSoil behaviorRegistry nameAt: #SoilTestNestedObject ifAbsent: [ nil ]) notNil.
 	tx2 := backupSoil newTransaction.
-	[ self assert: tx2 root nested label equals: #one ]
+	[ self assert: (tx2 root at: #foo) label equals: #beforeThePin ]
 		ensure: [ tx2 abort ]
 ]
 
@@ -157,45 +169,61 @@ SoilBackupTest >> testABackupLeavesOutAClassFirstStoredAfterItsVersion [
 ]
 
 { #category : #tests }
-SoilBackupTest >> testABackupGetsThroughMoreCommitsThanTheJournalsKeptInMemory [
-	"the backup reads its indexes at its version from the journals of every commit
-	since then. With more commits during the copy than journals are kept in memory it
-	stopped on KeyNotFound; they are read from the fragment files now"
-	| tx dict visitor tx2 |
+SoilBackupTest >> testABackupLeavesOutARegistryEntryThatPointsOutsideTheSegment [
+	"the backup of 65bba342 ended with 'no entry for object at 0:68719476736': a name
+	with four zero bytes too many and its id shifted by as many. The class had its
+	right entry besides"
+	| tx tx2 brokenName |
 	tx := soil newTransaction.
-	dict := (SoilIndexedDictionary newWithBackend: SoilSkipList)
-		keySize: 8;
-		maxLevel: 16.
-	tx root: dict.
-	dict at: #foo put: (SoilTestNestedObject new label: #beforeTheBackup).
+	tx root: (SoilTestGraphRoot new nested: (SoilTestNestedObject new label: #one)).
 	tx commit.
+	brokenName := 'SoilTestNestedObject', (String new: 4).
+	soil behaviorRegistry 
+		nameAt: brokenName 
+		put: (SoilObjectId segment: 0 index: 68719476736).
 	backupSoil := Soil createOnPath: self path, #backup.
-	visitor := SoilTestInterleavedBackupVisitor new
+	SoilBackupVisitor new
 		target: backupSoil;
-		beforeFirstIndex: [
-			| during |
-			during := soil newTransaction.
-			during root at: #foo put: (SoilTestNestedObject new label: #duringTheBackup).
-			during commit.
-			1 to: 25 do: [ :each |
-				during := soil newTransaction.
-				during root at: ('k', each printString) put: (SoilTestNestedObject new label: each).
-				during commit ] ];
-		yourself.
-	visitor backup: soil.
+		backup: soil.
 	backupSoil close; open.
+	self assert: (backupSoil behaviorRegistry nameAt: brokenName ifAbsent: [ nil ]) isNil.
+	self assert: (backupSoil behaviorRegistry nameAt: #SoilTestNestedObject ifAbsent: [ nil ]) notNil.
 	tx2 := backupSoil newTransaction.
-	[ self assert: (tx2 root at: #foo) label equals: #beforeTheBackup.
-	  self assert: (tx2 root at: #k1 ifAbsent: [ #absent ]) equals: #absent ]
+	[ self assert: tx2 root nested label equals: #one ]
 		ensure: [ tx2 abort ]
 ]
 
 { #category : #tests }
-SoilBackupTest >> testABackupKeepsTheValueAKeyHadAtItsVersion [
-	"a key overwritten after the backup's version points at an object that did not
-	exist at that version. Leaving such entries out lost the key from the copy,
-	although it was there at the version, with the value it had then"
-	| tx dict tx2 |
+SoilBackupTest >> testABackupOpensReadOnly [
+	"a backup is checked by opening it for reading, and that open refuses a database
+	whose last checkpoint does not read back. The copy's checkpoint has to be one in
+	its own journal, not the source's, whose fragments stay behind"
+	| tx backup tx2 |
+	tx := soil newTransaction.
+	tx root: (SoilTestGraphRoot new nested: nil).
+	tx commit.
+	1 to: 5 do: [ :each |
+		tx := soil newTransaction.
+		tx root nested: each printString.
+		tx markDirty: tx root.
+		tx commit ].
+	soil backupTo: self backupPath.
+	backup := Soil new
+		path: self backupPath;
+		readOnly: true;
+		open.
+	[ tx2 := backup newTransaction.
+	[ self assert: tx2 root nested equals: '5' ] ensure: [ tx2 abort ] ]
+		ensure: [ backup close ]
+]
+
+{ #category : #tests }
+SoilBackupTest >> testAnIndexEntryCommittedAfterThePinIsLeftOut [
+	"the records are read at the pinned version, the index as it is now. A commit
+	that lands while the backup runs puts an entry into the index whose object has
+	no version at the pin - which used to end the backup in 'nil objectId:', every
+	night, on a database that is busy for as long as its backup takes"
+	| tx tx2 tx3 visitor dict |
 	tx := soil newTransaction.
 	dict := (SoilIndexedDictionary newWithBackend: SoilSkipList)
 		keySize: 8;
@@ -203,18 +231,62 @@ SoilBackupTest >> testABackupKeepsTheValueAKeyHadAtItsVersion [
 	tx root: dict.
 	dict at: #foo put: (SoilTestNestedObject new label: #beforeThePin).
 	tx commit.
-	tx := soil newTransaction.
-	tx root at: #foo put: (SoilTestNestedObject new label: #afterThePin).
-	tx commit.
-	backupSoil := Soil createOnPath: self path, #backup.
-	SoilBackupVisitor new
+	tx2 := soil newTransaction.
+	tx2 root at: #bar put: (SoilTestNestedObject new label: #afterThePin).
+	tx2 commit.
+	backupSoil := Soil createOnPath: self path , #backup.
+	visitor := SoilBackupVisitor new
 		target: backupSoil;
 		version: 1;
-		backup: soil.
-	backupSoil close; open.
-	tx2 := backupSoil newTransaction.
-	[ self assert: (tx2 root at: #foo) label equals: #beforeThePin ]
-		ensure: [ tx2 abort ]
+		yourself.
+	visitor backup: soil.
+	backupSoil := Soil new
+		path: self path , #backup;
+		readOnly: true;
+		open.
+	tx3 := backupSoil newTransaction.
+	[ self assert: (tx3 root at: #foo) label equals: #beforeThePin.
+	self assert: (tx3 root at: #bar ifAbsent: [ nil ]) isNil ]
+		ensure: [ tx3 abort ]
+]
+
+{ #category : #tests }
+SoilBackupTest >> testAnIndexEntryCommittedAfterThePinIsLeftOutOfADatabaseOpenedFromDisk [
+	"the same as above, on a database that is opened again, as the metabase opens one
+	to copy it. The pages are read back from the files, where a value is a byte array,
+	and so are the transaction journals, where the value of an add key entry is a
+	SoilObjectId. The two were never equal, so the entry was not taken back from the
+	index, and the backup ended in 'nil objectId:' just the same"
+	| tx tx2 tx3 visitor dict |
+	tx := soil newTransaction.
+	dict := (SoilIndexedDictionary newWithBackend: SoilSkipList)
+		keySize: 8;
+		maxLevel: 16.
+	tx root: dict.
+	dict at: #foo put: (SoilTestNestedObject new label: #beforeThePin).
+	tx commit.
+	tx2 := soil newTransaction.
+	tx2 root at: #bar put: (SoilTestNestedObject new label: #afterThePin).
+	tx2 commit.
+	soil close.
+	soil := Soil new
+		path: self path;
+		readOnly: true;
+		open.
+	backupSoil := Soil createOnPath: self path , #backup.
+	visitor := SoilBackupVisitor new
+		target: backupSoil;
+		version: 1;
+		yourself.
+	visitor backup: soil.
+	backupSoil := Soil new
+		path: self path , #backup;
+		readOnly: true;
+		open.
+	tx3 := backupSoil newTransaction.
+	[ self assert: (tx3 root at: #foo) label equals: #beforeThePin.
+	self assert: (tx3 root at: #bar ifAbsent: [ nil ]) isNil ]
+		ensure: [ tx3 abort ]
 ]
 
 { #category : #tests }
@@ -469,78 +541,6 @@ SoilBackupTest >> testBackupTheBackup [
 ]
 
 { #category : #tests }
-SoilBackupTest >> testAnIndexEntryCommittedAfterThePinIsLeftOutOfADatabaseOpenedFromDisk [
-	"the same as above, on a database that is opened again, as the metabase opens one
-	to copy it. The pages are read back from the files, where a value is a byte array,
-	and so are the transaction journals, where the value of an add key entry is a
-	SoilObjectId. The two were never equal, so the entry was not taken back from the
-	index, and the backup ended in 'nil objectId:' just the same"
-	| tx tx2 tx3 visitor dict |
-	tx := soil newTransaction.
-	dict := (SoilIndexedDictionary newWithBackend: SoilSkipList)
-		keySize: 8;
-		maxLevel: 16.
-	tx root: dict.
-	dict at: #foo put: (SoilTestNestedObject new label: #beforeThePin).
-	tx commit.
-	tx2 := soil newTransaction.
-	tx2 root at: #bar put: (SoilTestNestedObject new label: #afterThePin).
-	tx2 commit.
-	soil close.
-	soil := Soil new
-		path: self path;
-		readOnly: true;
-		open.
-	backupSoil := Soil createOnPath: self path , #backup.
-	visitor := SoilBackupVisitor new
-		target: backupSoil;
-		version: 1;
-		yourself.
-	visitor backup: soil.
-	backupSoil := Soil new
-		path: self path , #backup;
-		readOnly: true;
-		open.
-	tx3 := backupSoil newTransaction.
-	[ self assert: (tx3 root at: #foo) label equals: #beforeThePin.
-	self assert: (tx3 root at: #bar ifAbsent: [ nil ]) isNil ]
-		ensure: [ tx3 abort ]
-]
-
-{ #category : #tests }
-SoilBackupTest >> testAnIndexEntryCommittedAfterThePinIsLeftOut [
-	"the records are read at the pinned version, the index as it is now. A commit
-	that lands while the backup runs puts an entry into the index whose object has
-	no version at the pin - which used to end the backup in 'nil objectId:', every
-	night, on a database that is busy for as long as its backup takes"
-	| tx tx2 tx3 visitor dict |
-	tx := soil newTransaction.
-	dict := (SoilIndexedDictionary newWithBackend: SoilSkipList)
-		keySize: 8;
-		maxLevel: 16.
-	tx root: dict.
-	dict at: #foo put: (SoilTestNestedObject new label: #beforeThePin).
-	tx commit.
-	tx2 := soil newTransaction.
-	tx2 root at: #bar put: (SoilTestNestedObject new label: #afterThePin).
-	tx2 commit.
-	backupSoil := Soil createOnPath: self path , #backup.
-	visitor := SoilBackupVisitor new
-		target: backupSoil;
-		version: 1;
-		yourself.
-	visitor backup: soil.
-	backupSoil := Soil new
-		path: self path , #backup;
-		readOnly: true;
-		open.
-	tx3 := backupSoil newTransaction.
-	[ self assert: (tx3 root at: #foo) label equals: #beforeThePin.
-	self assert: (tx3 root at: #bar ifAbsent: [ nil ]) isNil ]
-		ensure: [ tx3 abort ]
-]
-
-{ #category : #tests }
 SoilBackupTest >> testBackupWithIndex [ 
 	| tx backup tx2 dict object |
 	tx := soil newTransaction.
@@ -673,6 +673,28 @@ SoilBackupTest >> testSimpleBackup [
 ]
 
 { #category : #tests }
+SoilBackupTest >> testTheJournalIsCopiedWhenItIsAskedFor [
+	"for a copy that is meant to be inspected rather than read"
+	| tx visitor backup |
+	tx := soil newTransaction.
+	tx root: (SoilTestGraphRoot new nested: nil).
+	tx commit.
+	backup := Soil new
+		path: self backupPath;
+		destroy;
+		initializeFilesystem.
+	visitor := SoilBackupVisitor new
+		target: backup;
+		copyJournal: true;
+		yourself.
+	visitor backup: soil.
+	backupSoil := backup.
+	self
+		assert: (self backupPath asFileReference / #journal) files notEmpty
+		description: 'asked for, the source fragments are there'
+]
+
+{ #category : #tests }
 SoilBackupTest >> testTheJournalIsNotCopiedAndIsNotMissed [
 	"a copy is written by walking the source at a pinned version and writing fresh
 	object and index files, so its positions are its own and the source's journal
@@ -710,26 +732,4 @@ SoilBackupTest >> testTheJournalIsNotCopiedAndIsNotMissed [
 	backupSoil := backup.
 	tx2 := backup newTransaction.
 	[ self assert: tx2 root nested equals: '5' ] ensure: [ tx2 abort ]
-]
-
-{ #category : #tests }
-SoilBackupTest >> testTheJournalIsCopiedWhenItIsAskedFor [
-	"for a copy that is meant to be inspected rather than read"
-	| tx visitor backup |
-	tx := soil newTransaction.
-	tx root: (SoilTestGraphRoot new nested: nil).
-	tx commit.
-	backup := Soil new
-		path: self backupPath;
-		destroy;
-		initializeFilesystem.
-	visitor := SoilBackupVisitor new
-		target: backup;
-		copyJournal: true;
-		yourself.
-	visitor backup: soil.
-	backupSoil := backup.
-	self
-		assert: (self backupPath asFileReference / #journal) files notEmpty
-		description: 'asked for, the source fragments are there'
 ]

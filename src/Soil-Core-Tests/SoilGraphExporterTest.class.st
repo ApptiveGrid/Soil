@@ -20,157 +20,6 @@ SoilGraphExporterTest >> entryIdsOf: aDictionary [
 	^ ids asArray
 ]
 
-{ #category : #accessing }
-SoilGraphExporterTest >> path [
-	^ 'soil-tests' asFileReference
-]
-
-{ #category : #running }
-SoilGraphExporterTest >> setUp [
-	super setUp.
-	"a target database left behind by a test whose tearDown did not get through would
-	make every later test here fail on an existing directory, and the one real failure
-	would arrive as a page of them"
-	(Soil path: self targetPath) destroy.
-	soil := Soil path: self path.
-	soil
-		destroy;
-		initializeFilesystem.
-	migrationClass := (SoilBaseTestObject << #SOGraphExportMigrationObject
-		layout: FixedLayout;
-		slots: { #one. #two. #three };
-		package: self class package name) install
-]
-
-{ #category : #accessing }
-SoilGraphExporterTest >> targetPath [
-	^ self path, #target
-]
-
-{ #category : #running }
-SoilGraphExporterTest >> tearDown [
-	migrationClass ifNotNil: [
-		migrationClass removeFromSystem ].
-	super tearDown.
-	soil ifNotNil: [
-		soil close ].
-	targetSoil ifNotNil: [
-		targetSoil
-			close;
-			destroy ]
-]
-
-{ #category : #tests }
-SoilGraphExporterTest >> testAnOlderExportIsAConflictUnlessItIsAskedFor [
-	"The counterpart of testImportOfAShapeTheTargetKnowsAsAnOlderVersion: the same stream,
-	the same target, without #acceptExportsFromOlderVersions.
-
-	By default what arrives counts as the newest shape of its class - either the one the
-	target already holds or the next version. This stream is neither: the class moved on
-	after the export and the target wrote that newer shape, so the arriving one sits behind
-	both. It is refused instead of being filed under the version it resembles, and the
-	error names both shapes."
-
-	| tx bytes exportTx importer targetTx |
-	targetSoil := Soil createOnPath: self targetPath.
-	tx := targetSoil newTransaction.
-	tx root: (migrationClass new instVarNamed: #one put: 'native-one'; yourself).
-	tx commit.
-
-	tx := soil newTransaction.
-	tx root: (migrationClass new
-		instVarNamed: #one put: 1;
-		instVarNamed: #two put: 2;
-		instVarNamed: #three put: 3;
-		yourself).
-	tx commit.
-	exportTx := soil newTransaction.
-	bytes := ByteArray streamContents: [ :stream |
-		(SoilGraphExporter new
-			transaction: exportTx;
-			addObject: exportTx root;
-			yourself)
-				stream: stream;
-				export ].
-	exportTx abort.
-
-	migrationClass := (SoilBaseTestObject << #SOGraphExportMigrationObject
-		layout: FixedLayout;
-		slots: { #one. #three. #two };
-		package: self class package name) install.
-	targetTx := targetSoil newTransaction.
-	targetTx root: (migrationClass new instVarNamed: #one put: 'newer-one'; yourself).
-	targetTx commit.
-
-	targetTx := targetSoil newTransaction.
-	importer := SoilGraphImporter new
-		transaction: targetTx;
-		stream: bytes readStream;
-		yourself.
-	self should: [ importer import ] raise: SoilBehaviorShapeConflict.
-	targetTx abort
-]
-
-{ #category : #tests }
-SoilGraphExporterTest >> testImportRefusesAStreamOfAnotherFormatVersion [
-	"Everything after the version field is read by position, so a stream from another
-	version would not fail on its own - it would be read as if it were this one. The
-	refusal at the first field is the only place where the difference is still visible."
-
-	| tx bytes exportTx importer targetTx |
-	tx := soil newTransaction.
-	tx root: (migrationClass new instVarNamed: #one put: 1; yourself).
-	tx commit.
-	exportTx := soil newTransaction.
-	bytes := ByteArray streamContents: [ :stream |
-		(SoilGraphExporter new
-			transaction: exportTx;
-			addObject: exportTx root;
-			yourself)
-				stream: stream;
-				export ].
-	exportTx abort.
-
-	"say it is a version this importer does not read"
-	bytes
-		at: 1 put: 0;
-		at: 2 put: SoilGraphExporter formatVersion + 1.
-
-	targetSoil := Soil createOnPath: self targetPath.
-	targetTx := targetSoil newTransaction.
-	importer := SoilGraphImporter new
-		transaction: targetTx;
-		stream: bytes readStream;
-		yourself.
-	self should: [ importer import ] raise: SoilIncompatibleExportFormat.
-	targetTx abort
-]
-
-{ #category : #tests }
-SoilGraphExporterTest >> testExportRefusesAStructureItCannotCarry [
-	"The format writes an index as its three sizes and rebuilds a SoilSkipList from them,
-	so a BTree dictionary would arrive as something it was not. Nobody has one - this is
-	about what the first person to try is told."
-
-	| tx exportTx |
-	tx := soil newTransaction.
-	tx root: (SoilBTreeDictionary new keySize: 10; yourself).
-	tx commit.
-
-	exportTx := soil newTransaction.
-	self
-		should: [
-			ByteArray streamContents: [ :stream |
-				(SoilGraphExporter new
-					transaction: exportTx;
-					addObject: exportTx root;
-					yourself)
-						stream: stream;
-						export ] ]
-		raise: SoilUnsupportedError.
-	exportTx abort
-]
-
 { #category : #running }
 SoilGraphExporterTest >> exportLeavingOutTwoObjects [
 	"a graph of three objects where two are left out of the export and named, so that the
@@ -201,6 +50,99 @@ SoilGraphExporterTest >> exportLeavingOutTwoObjects [
 ]
 
 { #category : #running }
+SoilGraphExporterTest >> fileSizes [
+	"what the source database is made of right now - enough to tell whether anything
+	wrote to it"
+	^ ((self path allChildren select: #isFile) collect: [ :each |
+		   each fullName -> each size ]) asArray sort: [ :a :b | a key <= b key ]
+]
+
+{ #category : #private }
+SoilGraphExporterTest >> importTheNextShapeOverALaterCommit [
+	"what a space import did to 69fdb5e3: the target wrote the first shape of a class at a
+	commit after others, the class moved on in the image, and the import brought the new
+	shape. The importer writes it as the next version of the description under its own
+	number, 2, and the version before it carries the number of its commit, which is
+	higher. Answers the id of the description"
+	| tx bytes exportTx targetTx descriptionId chain |
+	targetSoil := Soil createOnPath: self targetPath.
+	#( #first #second ) do: [ :label |
+		tx := targetSoil newTransaction.
+		tx root: (SoilTestNestedObject new label: label; yourself).
+		tx commit ].
+	tx := targetSoil newTransaction.
+	tx root: (migrationClass new
+		instVarNamed: #one put: 'native-one';
+		instVarNamed: #two put: 'native-two';
+		instVarNamed: #three put: 'native-three';
+		yourself).
+	tx commit.
+
+	migrationClass := (SoilBaseTestObject << #SOGraphExportMigrationObject
+		layout: FixedLayout;
+		slots: { #one. #three. #two };
+		package: self class package name) install.
+	tx := soil newTransaction.
+	tx root: (migrationClass new
+		instVarNamed: #one put: 1;
+		instVarNamed: #two put: 2;
+		instVarNamed: #three put: 3;
+		yourself).
+	tx commit.
+	exportTx := soil newTransaction.
+	bytes := ByteArray streamContents: [ :stream |
+		(SoilGraphExporter new
+			transaction: exportTx;
+			addObject: exportTx root;
+			yourself)
+				stream: stream;
+				export ].
+	exportTx abort.
+
+	targetTx := targetSoil newTransaction.
+	(SoilGraphImporter new
+		transaction: targetTx;
+		stream: bytes readStream;
+		yourself) import.
+	targetTx commit.
+
+	descriptionId := targetSoil behaviorRegistry
+		nameAt: migrationClass soilBehaviorIdentifier
+		ifAbsent: [ nil ].
+	chain := targetSoil objectRepository metaSegment allVersionsAt: descriptionId index.
+	self assert: chain size equals: 2.
+	self assert: chain first version < chain last version.
+	^ descriptionId
+]
+
+{ #category : #accessing }
+SoilGraphExporterTest >> path [
+	^ 'soil-tests' asFileReference
+]
+
+{ #category : #running }
+SoilGraphExporterTest >> setUp [
+	super setUp.
+	"a target database left behind by a test whose tearDown did not get through would
+	make every later test here fail on an existing directory, and the one real failure
+	would arrive as a page of them"
+	(Soil path: self targetPath) destroy.
+	soil := Soil path: self path.
+	soil
+		destroy;
+		initializeFilesystem.
+	migrationClass := (SoilBaseTestObject << #SOGraphExportMigrationObject
+		layout: FixedLayout;
+		slots: { #one. #two. #three };
+		package: self class package name) install
+]
+
+{ #category : #accessing }
+SoilGraphExporterTest >> targetPath [
+	^ self path, #target
+]
+
+{ #category : #running }
 SoilGraphExporterTest >> targetWithTwoStandIns [
 	"two objects in a fresh target database, to stand in for the ones the export left out.
 	Answers the transaction to import into, with the stand-ins as its root."
@@ -216,82 +158,126 @@ SoilGraphExporterTest >> targetWithTwoStandIns [
 	^ targetSoil newTransaction
 ]
 
+{ #category : #running }
+SoilGraphExporterTest >> tearDown [
+	migrationClass ifNotNil: [
+		migrationClass removeFromSystem ].
+	super tearDown.
+	soil ifNotNil: [
+		soil close ].
+	targetSoil ifNotNil: [
+		targetSoil
+			close;
+			destroy ]
+]
+
 { #category : #tests }
-SoilGraphExporterTest >> testReplacementsArePairedByNameNotByPosition [
-	"Two left-out objects, registered on the importing side in the opposite order. What
-	pairs them is the name both sides used, so the order they were registered in does not
-	matter - pairing them by position, as the import used to, would swap them here and say
-	nothing about it."
+SoilGraphExporterTest >> testACutOfAnImportedDescriptionChainIsRefused [
+	"the cut the check offered for 69fdb5e3, chosen after all - a finding keeps the actions
+	it offered, in the metabase for one. Objects name a version of a description by its
+	number: cut after version 2, the object written with version 1 could not be read"
+	| descriptionId segment repair tx |
+	descriptionId := self importTheNextShapeOverALaterCommit.
+	segment := targetSoil objectRepository metaSegment.
+	repair := (SoilRepairVisitor on: targetSoil)
+		repair: { SoilCutVersionChain
+			segment: 0
+			index: descriptionId index
+			position: (segment allVersionsAt: descriptionId index) first position };
+		yourself.
+	self assert: repair repaired isEmpty.
+	self assert: repair failed size equals: 1.
+	self assert: (segment allVersionsAt: descriptionId index) size equals: 2.
+	tx := targetSoil newTransaction.
+	self assert: (tx root instVarNamed: #two) equals: 'native-two'.
+	tx abort
+]
 
-	| bytes targetTx importer imported |
-	bytes := self exportLeavingOutTwoObjects.
-	targetTx := self targetWithTwoStandIns.
+{ #category : #tests }
+SoilGraphExporterTest >> testAMigrationCanDropAClusterRoot [
+	"A migration that answers nil leaves the object behind: it does not go into the
+	stream, and what pointed at it points at nil in the target."
 
+	| tx bytes exportTx importer targetTx root imported |
+	tx := soil newTransaction.
+	root := SoilPersistentDictionary new.
+	tx root: root.
+	root at: #dropped put: (SoilTestGraphRoot new nested: 'secret'; yourself).
+	root at: #kept put: (SoilTestNestedObject new
+		label: 'kept';
+		reference: (root at: #dropped);
+		yourself).
+	tx commit.
+
+	exportTx := soil newTransaction.
+	bytes := ByteArray streamContents: [ :stream |
+		(SoilGraphExporter new
+			transaction: exportTx;
+			addObject: exportTx root;
+			yourself)
+				migrate: SoilTestGraphRoot to: [ :each | nil ];
+				stream: stream;
+				export ].
+	exportTx abort.
+	self deny: (bytes asString includesSubstring: 'secret').
+
+	targetSoil := Soil createOnPath: self targetPath.
+	targetTx := targetSoil newTransaction.
 	importer := SoilGraphImporter new
 		transaction: targetTx;
 		stream: bytes readStream;
-		replaceObject: (targetTx root second) as: #second;
-		replaceObject: (targetTx root first) as: #first;
 		yourself.
 	importer import.
+	"the dictionary answers proxies, and #yourself reads through them"
 	imported := importer importedObjects first.
-
-	"read before the commit: these are proxies and would fault against a transaction that
-	is gone by the time the assertion looks at them"
-	self assert: (imported nested first) nested equals: 'target first'.
-	self assert: (imported nested second) nested equals: 'target second'.
+	self assert: (imported at: #kept) yourself label equals: 'kept'.
+	self assert: (imported at: #kept) yourself reference yourself isNil.
 	targetTx commit
 ]
 
 { #category : #tests }
-SoilGraphExporterTest >> testImportRefusesAStreamNamingAnUnregisteredReplacement [
-	"The export leaves an object out and names it; if the importing side registers nothing
-	under that name, there is nothing to point the references at. It is said before the
-	import writes anything, and the name is in the message."
+SoilGraphExporterTest >> testAMigrationCanDropAnEmbeddedObject [
+	"An embedded object that a migration drops becomes nil where it was, and each
+	reference to it is nil. Nothing after it moves: an object referenced twice behind
+	it still arrives as one."
 
-	| bytes targetTx |
-	bytes := self exportLeavingOutTwoObjects.
-	targetTx := self targetWithTwoStandIns.
-
-	self
-		should: [
-			(SoilGraphImporter new
-				transaction: targetTx;
-				stream: bytes readStream;
-				replaceObject: (targetTx root first) as: #first;
-				yourself)
-					import ]
-		raise: SoilInvalidReplacement.
-	targetTx abort
-]
-
-{ #category : #tests }
-SoilGraphExporterTest >> testExportRefusesTheSameReplacementNameTwice [
-	"Two objects under one name would leave the importing side with one of them silently
-	unreplaced - the mistake the names are there to prevent."
-
-	| tx exporter |
+	| tx bytes exportTx importer targetTx root secret shared imported |
 	tx := soil newTransaction.
-	tx root: (SoilTestGraphRoot new nested: 'a'; yourself).
+	root := SoilPersistentDictionary new.
+	tx root: root.
+	secret := SoilTestNestedObject new label: 'secret'; yourself.
+	shared := OrderedCollection with: 'shared'.
+	root at: #holder put: (SoilTestGraphRoot new
+		nested: { secret. shared. shared. secret };
+		yourself).
 	tx commit.
 
-	tx := soil newTransaction.
-	exporter := SoilGraphExporter new
-		transaction: tx;
-		replaceObject: tx root as: #first;
-		yourself.
-	self
-		should: [ exporter replaceObject: tx root as: #first ]
-		raise: SoilInvalidReplacement.
-	tx abort
-]
+	exportTx := soil newTransaction.
+	bytes := ByteArray streamContents: [ :stream |
+		(SoilGraphExporter new
+			transaction: exportTx;
+			addObject: exportTx root;
+			yourself)
+				migrate: SoilTestNestedObject to: [ :each | nil ];
+				stream: stream;
+				export ].
+	exportTx abort.
+	self deny: (bytes asString includesSubstring: 'secret').
 
-{ #category : #running }
-SoilGraphExporterTest >> fileSizes [
-	"what the source database is made of right now - enough to tell whether anything
-	wrote to it"
-	^ ((self path allChildren select: #isFile) collect: [ :each |
-		   each fullName -> each size ]) asArray sort: [ :a :b | a key <= b key ]
+	targetSoil := Soil createOnPath: self targetPath.
+	targetTx := targetSoil newTransaction.
+	importer := SoilGraphImporter new
+		transaction: targetTx;
+		stream: bytes readStream;
+		yourself.
+	importer import.
+	imported := (importer importedObjects first at: #holder) yourself nested.
+	self assert: imported size equals: 4.
+	self assert: imported first isNil.
+	self assert: imported fourth isNil.
+	self assert: imported second asArray equals: #( 'shared' ).
+	self assert: imported second identicalTo: imported third.
+	targetTx commit
 ]
 
 { #category : #tests }
@@ -480,33 +466,97 @@ SoilGraphExporterTest >> testAMigrationOfAClassReachesWhatIsEmbeddedInACluster [
 ]
 
 { #category : #tests }
-SoilGraphExporterTest >> testAMigrationCanDropAClusterRoot [
-	"A migration that answers nil leaves the object behind: it does not go into the
-	stream, and what pointed at it points at nil in the target."
+SoilGraphExporterTest >> testASkippedIndexImportedIntoTheSameDatabaseLeavesTheSourceItsEntries [
+	"A skipped index arrives with its sizes and no entries - a space copied without its
+	rows. Created under the source's id, the empty index replaced the source's, and the
+	source lost every row it had (alpha, 2026-09-26)."
 
-	| tx bytes exportTx importer targetTx root imported |
+	| tx sourceIds exportTx bytes importTx importer copyOid reopened source copy |
 	tx := soil newTransaction.
-	root := SoilPersistentDictionary new.
-	tx root: root.
-	root at: #dropped put: (SoilTestGraphRoot new nested: 'secret'; yourself).
-	root at: #kept put: (SoilTestNestedObject new
-		label: 'kept';
-		reference: (root at: #dropped);
+	tx root: SoilPersistentDictionary new.
+	tx root at: #rows put: (SoilSkipListDictionary new
+		keySize: 10;
+		maxLevel: 8;
 		yourself).
+	(tx root at: #rows)
+		at: 1 put: (SoilTestGraphRoot new nested: 'first'; yourself);
+		at: 2 put: (SoilTestGraphRoot new nested: 'second'; yourself).
+	tx commit.
+	tx := soil newTransaction.
+	sourceIds := self entryIdsOf: (tx root at: #rows).
+	tx abort.
+
+	exportTx := soil newTransaction.
+	bytes := ByteArray streamContents: [ :stream |
+		(SoilGraphExporter new
+			transaction: exportTx;
+			addObject: (exportTx root at: #rows);
+			skipIndexes: { exportTx root at: #rows };
+			yourself)
+				stream: stream;
+				export ].
+	exportTx abort.
+
+	importTx := soil newTransaction.
+	importer := SoilGraphImporter new
+		transaction: importTx;
+		stream: bytes readStream;
+		yourself.
+	importer import.
+	copyOid := importTx objectIdOf: importer importedObjects first.
+	importTx root at: #copy put: importer importedObjects first.
+	importTx commit.
+
+	soil close.
+	reopened := Soil openOnPath: self path.
+	soil := reopened.
+	tx := reopened newTransaction.
+	source := tx root at: #rows.
+	copy := tx objectWithId: copyOid.
+	self deny: copy id equals: source id.
+	self assert: (self entryIdsOf: source) equals: sourceIds.
+	self assert: copy isEmpty.
+	tx abort
+]
+
+{ #category : #tests }
+SoilGraphExporterTest >> testAnExportCommittedWithItsTransactionLeavesTheSourceAsItIs [
+	"An export raises a cluster whose behavior version is behind to the current shape - for
+	the stream. The source keeps the shape it has. A copy runs in the transaction of the
+	request that asked for it, and that transaction commits: raising the source in passing
+	wrote every outdated record of a space again, ten thousand rows of one grid on alpha
+	(2026-09-26), for nothing the copy needed."
+
+	| tx before exportTx bytes targetTx importer imported |
+	tx := soil newTransaction.
+	tx root: (OrderedCollection with: (migrationClass new
+		instVarNamed: #one put: 'behind';
+		yourself)).
+	tx makeRoot: tx root first.
+	tx commit.
+	migrationClass := (SoilBaseTestObject << #SOGraphExportMigrationObject
+		layout: FixedLayout;
+		slots: { #one. #two. #three. #four };
+		package: self class package name) install.
+	tx := soil newTransaction.
+	tx root add: (migrationClass new instVarNamed: #one put: 'current'; yourself).
+	tx markDirty: tx root.
+	tx makeRoot: tx root last.
 	tx commit.
 
+	before := self fileSizes.
 	exportTx := soil newTransaction.
 	bytes := ByteArray streamContents: [ :stream |
 		(SoilGraphExporter new
 			transaction: exportTx;
 			addObject: exportTx root;
 			yourself)
-				migrate: SoilTestGraphRoot to: [ :each | nil ];
 				stream: stream;
 				export ].
-	exportTx abort.
-	self deny: (bytes asString includesSubstring: 'secret').
+	exportTx commit.
+	self assert: self fileSizes equals: before.
 
+	"and the stream carries the raised shape all the same"
 	targetSoil := Soil createOnPath: self targetPath.
 	targetTx := targetSoil newTransaction.
 	importer := SoilGraphImporter new
@@ -514,56 +564,68 @@ SoilGraphExporterTest >> testAMigrationCanDropAClusterRoot [
 		stream: bytes readStream;
 		yourself.
 	importer import.
-	"the dictionary answers proxies, and #yourself reads through them"
 	imported := importer importedObjects first.
-	self assert: (imported at: #kept) yourself label equals: 'kept'.
-	self assert: (imported at: #kept) yourself reference yourself isNil.
+	self assert: (imported first instVarNamed: #one) equals: 'behind'.
+	self assert: (imported first instVarNamed: #four) isNil.
+	self assert: (imported second instVarNamed: #one) equals: 'current'.
 	targetTx commit
 ]
 
 { #category : #tests }
-SoilGraphExporterTest >> testAMigrationCanDropAnEmbeddedObject [
-	"An embedded object that a migration drops becomes nil where it was, and each
-	reference to it is nil. Nothing after it moves: an object referenced twice behind
-	it still arrives as one."
+SoilGraphExporterTest >> testAnImportHandsOutIdsUnderTheCommitSemaphore [
+	"An import counts its ids on from the last index of each segment and writes its
+	records straight into the segments. A commit hands out ids from the same counter.
+	Unless the import does that where every commit does - inside the database's commit
+	semaphore - a commit in between is given the ids the import is about to write, and
+	whatever it created is overwritten without a word. The importer here is held after
+	it took its ids, and the commit has to wait for it."
 
-	| tx bytes exportTx importer targetTx root secret shared imported |
+	| tx exportTx bytes targetTx other importer imported committed |
 	tx := soil newTransaction.
-	root := SoilPersistentDictionary new.
-	tx root: root.
-	secret := SoilTestNestedObject new label: 'secret'; yourself.
-	shared := OrderedCollection with: 'shared'.
-	root at: #holder put: (SoilTestGraphRoot new
-		nested: { secret. shared. shared. secret };
-		yourself).
+	tx root: SoilPersistentDictionary new.
+	tx root at: #exported put: (SoilTestGraphRoot new nested: 'imported'; yourself).
 	tx commit.
-
 	exportTx := soil newTransaction.
 	bytes := ByteArray streamContents: [ :stream |
 		(SoilGraphExporter new
 			transaction: exportTx;
-			addObject: exportTx root;
+			addObject: (exportTx root at: #exported);
 			yourself)
-				migrate: SoilTestNestedObject to: [ :each | nil ];
 				stream: stream;
 				export ].
 	exportTx abort.
-	self deny: (bytes asString includesSubstring: 'secret').
 
 	targetSoil := Soil createOnPath: self targetPath.
+	tx := targetSoil newTransaction.
+	tx root: SoilPersistentDictionary new.
+	"the target knows the class already, so only the data segment is contested"
+	tx root at: #known put: (SoilTestGraphRoot new nested: 'known'; yourself).
+	tx commit.
+
 	targetTx := targetSoil newTransaction.
-	importer := SoilGraphImporter new
+	importer := SoilTestGatedGraphImporter new
 		transaction: targetTx;
 		stream: bytes readStream;
 		yourself.
-	importer import.
-	imported := (importer importedObjects first at: #holder) yourself nested.
-	self assert: imported size equals: 4.
-	self assert: imported first isNil.
-	self assert: imported fourth isNil.
-	self assert: imported second asArray equals: #( 'shared' ).
-	self assert: imported second identicalTo: imported third.
-	targetTx commit
+	imported := Semaphore new.
+	committed := Semaphore new.
+	other := targetSoil newTransaction.
+	other root at: #meanwhile put: (SoilTestGraphRoot new nested: 'committed meanwhile'; yourself).
+	[ [ importer import ] ensure: [ imported signal ] ] fork.
+	[
+		self deny: (importer arrived waitTimeoutMSecs: 5000) description: 'the import did not start'.
+		[ other commit. committed signal ] fork.
+		self
+			assert: (committed waitTimeoutMSecs: 300)
+			description: 'a commit handed out ids while an import was under way' ]
+		ensure: [ importer proceed signal ].
+	self deny: (imported waitTimeoutMSecs: 5000) description: 'the import did not finish'.
+	self deny: (committed waitTimeoutMSecs: 5000) description: 'the commit did not finish'.
+	targetTx commit.
+
+	tx := targetSoil newTransaction.
+	self assert: (tx root at: #meanwhile) yourself nested equals: 'committed meanwhile'.
+	tx abort
 ]
 
 { #category : #tests }
@@ -625,350 +687,44 @@ SoilGraphExporterTest >> testAnImportIntoTheSameDatabaseGivesTheIndexAnIdOfItsOw
 ]
 
 { #category : #tests }
-SoilGraphExporterTest >> testASkippedIndexImportedIntoTheSameDatabaseLeavesTheSourceItsEntries [
-	"A skipped index arrives with its sizes and no entries - a space copied without its
-	rows. Created under the source's id, the empty index replaced the source's, and the
-	source lost every row it had (alpha, 2026-09-26)."
-
-	| tx sourceIds exportTx bytes importTx importer copyOid reopened source copy |
-	tx := soil newTransaction.
-	tx root: SoilPersistentDictionary new.
-	tx root at: #rows put: (SoilSkipListDictionary new
-		keySize: 10;
-		maxLevel: 8;
-		yourself).
-	(tx root at: #rows)
-		at: 1 put: (SoilTestGraphRoot new nested: 'first'; yourself);
-		at: 2 put: (SoilTestGraphRoot new nested: 'second'; yourself).
-	tx commit.
-	tx := soil newTransaction.
-	sourceIds := self entryIdsOf: (tx root at: #rows).
-	tx abort.
-
-	exportTx := soil newTransaction.
-	bytes := ByteArray streamContents: [ :stream |
-		(SoilGraphExporter new
-			transaction: exportTx;
-			addObject: (exportTx root at: #rows);
-			skipIndexes: { exportTx root at: #rows };
-			yourself)
-				stream: stream;
-				export ].
-	exportTx abort.
-
-	importTx := soil newTransaction.
-	importer := SoilGraphImporter new
-		transaction: importTx;
-		stream: bytes readStream;
-		yourself.
-	importer import.
-	copyOid := importTx objectIdOf: importer importedObjects first.
-	importTx root at: #copy put: importer importedObjects first.
-	importTx commit.
-
-	soil close.
-	reopened := Soil openOnPath: self path.
-	soil := reopened.
-	tx := reopened newTransaction.
-	source := tx root at: #rows.
-	copy := tx objectWithId: copyOid.
-	self deny: copy id equals: source id.
-	self assert: (self entryIdsOf: source) equals: sourceIds.
-	self assert: copy isEmpty.
-	tx abort
+SoilGraphExporterTest >> testAnImportedNextShapeIsNoBrokenVersionChain [
+	"in 69fdb5e3 the check took the chain of a description an import had extended for
+	broken, because the version before it carries the higher record version, and offered
+	to cut it. In the meta segment the record version does not order a chain"
+	| tracker |
+	self importTheNextShapeOverALaterCommit.
+	tracker := SoilDatabaseConsistencyTracker new.
+	SoilTrackingVisitor new
+		addTracker: tracker;
+		track: targetSoil.
+	self assert: (tracker findings noneSatisfy: [ :each | each class = SoilBrokenVersionChain ])
 ]
 
 { #category : #tests }
-SoilGraphExporterTest >> testAnImportHandsOutIdsUnderTheCommitSemaphore [
-	"An import counts its ids on from the last index of each segment and writes its
-	records straight into the segments. A commit hands out ids from the same counter.
-	Unless the import does that where every commit does - inside the database's commit
-	semaphore - a commit in between is given the ids the import is about to write, and
-	whatever it created is overwritten without a word. The importer here is held after
-	it took its ids, and the commit has to wait for it."
+SoilGraphExporterTest >> testAnOlderExportIsAConflictUnlessItIsAskedFor [
+	"The counterpart of testImportOfAShapeTheTargetKnowsAsAnOlderVersion: the same stream,
+	the same target, without #acceptExportsFromOlderVersions.
 
-	| tx exportTx bytes targetTx other importer imported committed |
-	tx := soil newTransaction.
-	tx root: SoilPersistentDictionary new.
-	tx root at: #exported put: (SoilTestGraphRoot new nested: 'imported'; yourself).
-	tx commit.
-	exportTx := soil newTransaction.
-	bytes := ByteArray streamContents: [ :stream |
-		(SoilGraphExporter new
-			transaction: exportTx;
-			addObject: (exportTx root at: #exported);
-			yourself)
-				stream: stream;
-				export ].
-	exportTx abort.
+	By default what arrives counts as the newest shape of its class - either the one the
+	target already holds or the next version. This stream is neither: the class moved on
+	after the export and the target wrote that newer shape, so the arriving one sits behind
+	both. It is refused instead of being filed under the version it resembles, and the
+	error names both shapes."
 
+	| tx bytes exportTx importer targetTx |
 	targetSoil := Soil createOnPath: self targetPath.
 	tx := targetSoil newTransaction.
-	tx root: SoilPersistentDictionary new.
-	"the target knows the class already, so only the data segment is contested"
-	tx root at: #known put: (SoilTestGraphRoot new nested: 'known'; yourself).
+	tx root: (migrationClass new instVarNamed: #one put: 'native-one'; yourself).
 	tx commit.
 
-	targetTx := targetSoil newTransaction.
-	importer := SoilTestGatedGraphImporter new
-		transaction: targetTx;
-		stream: bytes readStream;
-		yourself.
-	imported := Semaphore new.
-	committed := Semaphore new.
-	other := targetSoil newTransaction.
-	other root at: #meanwhile put: (SoilTestGraphRoot new nested: 'committed meanwhile'; yourself).
-	[ [ importer import ] ensure: [ imported signal ] ] fork.
-	[
-		self deny: (importer arrived waitTimeoutMSecs: 5000) description: 'the import did not start'.
-		[ other commit. committed signal ] fork.
-		self
-			assert: (committed waitTimeoutMSecs: 300)
-			description: 'a commit handed out ids while an import was under way' ]
-		ensure: [ importer proceed signal ].
-	self deny: (imported waitTimeoutMSecs: 5000) description: 'the import did not finish'.
-	self deny: (committed waitTimeoutMSecs: 5000) description: 'the commit did not finish'.
-	targetTx commit.
-
-	tx := targetSoil newTransaction.
-	self assert: (tx root at: #meanwhile) yourself nested equals: 'committed meanwhile'.
-	tx abort
-]
-
-{ #category : #tests }
-SoilGraphExporterTest >> testImportIsVisibleToTheTransactionThatRanIt [
-	"An import writes its records straight into the segments, and a record is only readable
-	by a transaction whose readVersion is at least the version of the record - an imported
-	object has no older version to fall back to, so a record stamped too high reads as
-	nothing at all.
-
-	Here something else commits into the target after the importing transaction has
-	started, which is the normal state of a database in use: the database version moves on
-	while the transaction keeps the version it began with. The import has to stay readable
-	for that transaction, which is the one that will go on to use what it imported."
-
-	| tx bytes exportTx importer targetTx meanwhile |
-	tx := soil newTransaction.
-	tx root: (SoilTestGraphRoot new nested: 'exported'; yourself).
-	tx commit.
-
-	exportTx := soil newTransaction.
-	bytes := ByteArray streamContents: [ :stream |
-		(SoilGraphExporter new
-			transaction: exportTx;
-			addObject: exportTx root;
-			yourself)
-				stream: stream;
-				export ].
-	exportTx abort.
-
-	targetSoil := Soil createOnPath: self targetPath.
-	tx := targetSoil newTransaction.
-	tx root: (SoilTestGraphRoot new nested: 'target'; yourself).
-	tx commit.
-
-	"the importing transaction starts here ..."
-	targetTx := targetSoil newTransaction.
-	"... and somebody else commits before the import runs"
-	meanwhile := targetSoil newTransaction.
-	meanwhile root nested: 'moved on'.
-	meanwhile markDirty: meanwhile root.
-	meanwhile commit.
-	self assert: targetTx readVersion < targetSoil control databaseVersion.
-
-	importer := SoilGraphImporter new
-		transaction: targetTx;
-		stream: bytes readStream;
-		yourself.
-	importer import.
-	self assert: importer importedObjects first notNil.
-	self assert: importer importedObjects first nested equals: 'exported'.
-	targetTx commit
-]
-
-{ #category : #tests }
-SoilGraphExporterTest >> testExportOfAFreshPersistentDictionaryRunsOnAReadOnlySource [
-	"A SoilPersistentDictionary that does not know a transaction yet makes roots out of
-	its values when it is serialized (#ensureValuesAreRoot). On a database opened
-	read-only that used to be refused outright, although the values had come out of that
-	very database as roots and saying so again writes nothing.
-
-	The block here is what a space copy does: it hands back a copy of the object with a
-	dictionary of its own, holding the values it keeps. That dictionary is new, so it has
-	no transaction, so every value goes through #makeRoot: - in a database this image may
-	not write to."
-
-	| tx bytes exportTx readOnly before dictionary |
-	tx := soil newTransaction.
-	dictionary := SoilPersistentDictionary new.
-	tx root: (migrationClass new instVarNamed: #one put: dictionary; yourself).
-	dictionary at: 1 put: (SoilTestGraphRoot new nested: 'a value of its own'; yourself).
-	tx commit.
-	soil close.
-	soil := nil.
-
-	readOnly := Soil path: self path.
-	readOnly readOnly: true.
-	readOnly open.
-	[ before := self fileSizes.
-	"read-only, as the copy path opens it: the database belongs to another image"
-	exportTx := readOnly newReadOnlyTransaction.
-	bytes := ByteArray streamContents: [ :stream |
-		(SoilGraphExporter new
-			transaction: exportTx;
-			addObject: exportTx root;
-			migrate: migrationClass to: [ :each |
-				| fresh |
-				fresh := SoilPersistentDictionary new.
-				(each instVarNamed: #one) keysAndValuesDo: [ :key :value |
-					fresh at: key put: value ].
-				each copy
-					instVarNamed: #one put: fresh;
-					yourself ];
-			yourself)
-				stream: stream;
-				export ].
-	exportTx abort.
-	self assert: bytes isNotEmpty.
-	self assert: self fileSizes equals: before ]
-		ensure: [ readOnly close ]
-]
-
-{ #category : #tests }
-SoilGraphExporterTest >> testAnExportCommittedWithItsTransactionLeavesTheSourceAsItIs [
-	"An export raises a cluster whose behavior version is behind to the current shape - for
-	the stream. The source keeps the shape it has. A copy runs in the transaction of the
-	request that asked for it, and that transaction commits: raising the source in passing
-	wrote every outdated record of a space again, ten thousand rows of one grid on alpha
-	(2026-09-26), for nothing the copy needed."
-
-	| tx before exportTx bytes targetTx importer imported |
-	tx := soil newTransaction.
-	tx root: (OrderedCollection with: (migrationClass new
-		instVarNamed: #one put: 'behind';
-		yourself)).
-	tx makeRoot: tx root first.
-	tx commit.
-	migrationClass := (SoilBaseTestObject << #SOGraphExportMigrationObject
-		layout: FixedLayout;
-		slots: { #one. #two. #three. #four };
-		package: self class package name) install.
-	tx := soil newTransaction.
-	tx root add: (migrationClass new instVarNamed: #one put: 'current'; yourself).
-	tx markDirty: tx root.
-	tx makeRoot: tx root last.
-	tx commit.
-
-	before := self fileSizes.
-	exportTx := soil newTransaction.
-	bytes := ByteArray streamContents: [ :stream |
-		(SoilGraphExporter new
-			transaction: exportTx;
-			addObject: exportTx root;
-			yourself)
-				stream: stream;
-				export ].
-	exportTx commit.
-	self assert: self fileSizes equals: before.
-
-	"and the stream carries the raised shape all the same"
-	targetSoil := Soil createOnPath: self targetPath.
-	targetTx := targetSoil newTransaction.
-	importer := SoilGraphImporter new
-		transaction: targetTx;
-		stream: bytes readStream;
-		yourself.
-	importer import.
-	imported := importer importedObjects first.
-	self assert: (imported first instVarNamed: #one) equals: 'behind'.
-	self assert: (imported first instVarNamed: #four) isNil.
-	self assert: (imported second instVarNamed: #one) equals: 'current'.
-	targetTx commit
-]
-
-{ #category : #tests }
-SoilGraphExporterTest >> testExportOfADictionaryHoldingASymbolRunsInAReadOnlyTransaction [
-	"A dictionary that is written again during an export - here because a migration names
-	the class of the object it sits in - does not know its transaction and makes its values cluster roots. A symbol
-	among them was a write, and a read-only transaction refused it: copying a space
-	whose page block has a property holding a symbol died on it (ApptiveGrid,
-	AGCopyTest>>testCopySpaceWithBlock, 2026-09-26)."
-	| tx readOnly exportTx bytes targetTx importer imported |
 	tx := soil newTransaction.
 	tx root: (migrationClass new
-		instVarNamed: #one put: (SoilPersistentDictionary new
-			at: #symbol put: #aSymbol;
-			yourself);
+		instVarNamed: #one put: 1;
+		instVarNamed: #two put: 2;
+		instVarNamed: #three put: 3;
 		yourself).
 	tx commit.
-	soil close.
-	soil := nil.
-
-	readOnly := Soil path: self path.
-	readOnly readOnly: true.
-	readOnly open.
-	[ exportTx := readOnly newReadOnlyTransaction.
-	bytes := ByteArray streamContents: [ :stream |
-		(SoilGraphExporter new
-			transaction: exportTx;
-			addObject: exportTx root;
-			migrate: migrationClass to: [ :each | each copy ];
-			yourself)
-				stream: stream;
-				export ].
-	exportTx abort ]
-		ensure: [ readOnly close ].
-
-	targetSoil := Soil createOnPath: self targetPath.
-	targetTx := targetSoil newTransaction.
-	importer := SoilGraphImporter new
-		transaction: targetTx;
-		stream: bytes readStream;
-		yourself.
-	importer import.
-	imported := importer importedObjects first.
-	self assert: ((imported instVarNamed: #one) at: #symbol) equals: #aSymbol.
-	targetTx commit
-]
-
-{ #category : #tests }
-SoilGraphExporterTest >> testExportRunsOnASourceOpenedReadOnly [
-	"A copy reads a database another image owns and may not write to it. The export does
-	raise clusters whose behavior version is behind - #updateCluster: materializes them
-	and serializes them under the current shape - and all of that has to stay inside the
-	exporter: what reaches the source is nothing.
-
-	The database here holds two versions of one class, so the first object is genuinely
-	behind and #updateCluster: has work to do; the assertion on the file sizes is what
-	says the work did not land in the source."
-
-	| bytes exportTx readOnly before targetTx importer imported tx |
-	tx := soil newTransaction.
-	tx root: (OrderedCollection with: (migrationClass new
-		instVarNamed: #one put: 'behind';
-		yourself)).
-	tx makeRoot: tx root first.
-	tx commit.
-
-	"the class moves on and an object of the new shape is written, so the database itself
-	carries a newer version of that behavior than the first object does"
-	migrationClass := (SoilBaseTestObject << #SOGraphExportMigrationObject
-		layout: FixedLayout;
-		slots: { #one. #two. #three. #four };
-		package: self class package name) install.
-	tx := soil newTransaction.
-	tx root add: (migrationClass new instVarNamed: #one put: 'current'; yourself).
-	tx markDirty: tx root.
-	tx makeRoot: tx root last.
-	tx commit.
-	soil close.
-	soil := nil.
-
-	readOnly := Soil path: self path.
-	readOnly readOnly: true.
-	readOnly open.
-	[ before := self fileSizes.
-	exportTx := readOnly newTransaction.
+	exportTx := soil newTransaction.
 	bytes := ByteArray streamContents: [ :stream |
 		(SoilGraphExporter new
 			transaction: exportTx;
@@ -977,21 +733,22 @@ SoilGraphExporterTest >> testExportRunsOnASourceOpenedReadOnly [
 				stream: stream;
 				export ].
 	exportTx abort.
-	self assert: self fileSizes equals: before ]
-		ensure: [ readOnly close ].
 
-	"and what came out is a complete stream"
-	targetSoil := Soil createOnPath: self targetPath.
+	migrationClass := (SoilBaseTestObject << #SOGraphExportMigrationObject
+		layout: FixedLayout;
+		slots: { #one. #three. #two };
+		package: self class package name) install.
+	targetTx := targetSoil newTransaction.
+	targetTx root: (migrationClass new instVarNamed: #one put: 'newer-one'; yourself).
+	targetTx commit.
+
 	targetTx := targetSoil newTransaction.
 	importer := SoilGraphImporter new
 		transaction: targetTx;
 		stream: bytes readStream;
 		yourself.
-	importer import.
-	imported := importer importedObjects first.
-	self assert: (imported first instVarNamed: #one) equals: 'behind'.
-	self assert: (imported second instVarNamed: #one) equals: 'current'.
-	targetTx commit
+	self should: [ importer import ] raise: SoilBehaviorShapeConflict.
+	targetTx abort
 ]
 
 { #category : #tests }
@@ -1080,6 +837,99 @@ SoilGraphExporterTest >> testExportImportWithoutReorderRoundTrips [
 ]
 
 { #category : #tests }
+SoilGraphExporterTest >> testExportOfADictionaryHoldingASymbolRunsInAReadOnlyTransaction [
+	"A dictionary that is written again during an export - here because a migration names
+	the class of the object it sits in - does not know its transaction and makes its values cluster roots. A symbol
+	among them was a write, and a read-only transaction refused it: copying a space
+	whose page block has a property holding a symbol died on it (ApptiveGrid,
+	AGCopyTest>>testCopySpaceWithBlock, 2026-09-26)."
+	| tx readOnly exportTx bytes targetTx importer imported |
+	tx := soil newTransaction.
+	tx root: (migrationClass new
+		instVarNamed: #one put: (SoilPersistentDictionary new
+			at: #symbol put: #aSymbol;
+			yourself);
+		yourself).
+	tx commit.
+	soil close.
+	soil := nil.
+
+	readOnly := Soil path: self path.
+	readOnly readOnly: true.
+	readOnly open.
+	[ exportTx := readOnly newReadOnlyTransaction.
+	bytes := ByteArray streamContents: [ :stream |
+		(SoilGraphExporter new
+			transaction: exportTx;
+			addObject: exportTx root;
+			migrate: migrationClass to: [ :each | each copy ];
+			yourself)
+				stream: stream;
+				export ].
+	exportTx abort ]
+		ensure: [ readOnly close ].
+
+	targetSoil := Soil createOnPath: self targetPath.
+	targetTx := targetSoil newTransaction.
+	importer := SoilGraphImporter new
+		transaction: targetTx;
+		stream: bytes readStream;
+		yourself.
+	importer import.
+	imported := importer importedObjects first.
+	self assert: ((imported instVarNamed: #one) at: #symbol) equals: #aSymbol.
+	targetTx commit
+]
+
+{ #category : #tests }
+SoilGraphExporterTest >> testExportOfAFreshPersistentDictionaryRunsOnAReadOnlySource [
+	"A SoilPersistentDictionary that does not know a transaction yet makes roots out of
+	its values when it is serialized (#ensureValuesAreRoot). On a database opened
+	read-only that used to be refused outright, although the values had come out of that
+	very database as roots and saying so again writes nothing.
+
+	The block here is what a space copy does: it hands back a copy of the object with a
+	dictionary of its own, holding the values it keeps. That dictionary is new, so it has
+	no transaction, so every value goes through #makeRoot: - in a database this image may
+	not write to."
+
+	| tx bytes exportTx readOnly before dictionary |
+	tx := soil newTransaction.
+	dictionary := SoilPersistentDictionary new.
+	tx root: (migrationClass new instVarNamed: #one put: dictionary; yourself).
+	dictionary at: 1 put: (SoilTestGraphRoot new nested: 'a value of its own'; yourself).
+	tx commit.
+	soil close.
+	soil := nil.
+
+	readOnly := Soil path: self path.
+	readOnly readOnly: true.
+	readOnly open.
+	[ before := self fileSizes.
+	"read-only, as the copy path opens it: the database belongs to another image"
+	exportTx := readOnly newReadOnlyTransaction.
+	bytes := ByteArray streamContents: [ :stream |
+		(SoilGraphExporter new
+			transaction: exportTx;
+			addObject: exportTx root;
+			migrate: migrationClass to: [ :each |
+				| fresh |
+				fresh := SoilPersistentDictionary new.
+				(each instVarNamed: #one) keysAndValuesDo: [ :key :value |
+					fresh at: key put: value ].
+				each copy
+					instVarNamed: #one put: fresh;
+					yourself ];
+			yourself)
+				stream: stream;
+				export ].
+	exportTx abort.
+	self assert: bytes isNotEmpty.
+	self assert: self fileSizes equals: before ]
+		ensure: [ readOnly close ]
+]
+
+{ #category : #tests }
 SoilGraphExporterTest >> testExportOfClusterNotTouchedSinceReorderMatchesLiveShape [
 	"A cluster record can be written under an ivar order that later gets reordered in the
 	class definition, without the record ever being re-serialized since (e.g. a dormant Form
@@ -1128,6 +978,115 @@ SoilGraphExporterTest >> testExportOfClusterNotTouchedSinceReorderMatchesLiveSha
 	self assert: (imported instVarNamed: #one) equals: 1.
 	self assert: (imported instVarNamed: #two) equals: 2.
 	self assert: (imported instVarNamed: #three) equals: 3
+]
+
+{ #category : #tests }
+SoilGraphExporterTest >> testExportRefusesAStructureItCannotCarry [
+	"The format writes an index as its three sizes and rebuilds a SoilSkipList from them,
+	so a BTree dictionary would arrive as something it was not. Nobody has one - this is
+	about what the first person to try is told."
+
+	| tx exportTx |
+	tx := soil newTransaction.
+	tx root: (SoilBTreeDictionary new keySize: 10; yourself).
+	tx commit.
+
+	exportTx := soil newTransaction.
+	self
+		should: [
+			ByteArray streamContents: [ :stream |
+				(SoilGraphExporter new
+					transaction: exportTx;
+					addObject: exportTx root;
+					yourself)
+						stream: stream;
+						export ] ]
+		raise: SoilUnsupportedError.
+	exportTx abort
+]
+
+{ #category : #tests }
+SoilGraphExporterTest >> testExportRefusesTheSameReplacementNameTwice [
+	"Two objects under one name would leave the importing side with one of them silently
+	unreplaced - the mistake the names are there to prevent."
+
+	| tx exporter |
+	tx := soil newTransaction.
+	tx root: (SoilTestGraphRoot new nested: 'a'; yourself).
+	tx commit.
+
+	tx := soil newTransaction.
+	exporter := SoilGraphExporter new
+		transaction: tx;
+		replaceObject: tx root as: #first;
+		yourself.
+	self
+		should: [ exporter replaceObject: tx root as: #first ]
+		raise: SoilInvalidReplacement.
+	tx abort
+]
+
+{ #category : #tests }
+SoilGraphExporterTest >> testExportRunsOnASourceOpenedReadOnly [
+	"A copy reads a database another image owns and may not write to it. The export does
+	raise clusters whose behavior version is behind - #updateCluster: materializes them
+	and serializes them under the current shape - and all of that has to stay inside the
+	exporter: what reaches the source is nothing.
+
+	The database here holds two versions of one class, so the first object is genuinely
+	behind and #updateCluster: has work to do; the assertion on the file sizes is what
+	says the work did not land in the source."
+
+	| bytes exportTx readOnly before targetTx importer imported tx |
+	tx := soil newTransaction.
+	tx root: (OrderedCollection with: (migrationClass new
+		instVarNamed: #one put: 'behind';
+		yourself)).
+	tx makeRoot: tx root first.
+	tx commit.
+
+	"the class moves on and an object of the new shape is written, so the database itself
+	carries a newer version of that behavior than the first object does"
+	migrationClass := (SoilBaseTestObject << #SOGraphExportMigrationObject
+		layout: FixedLayout;
+		slots: { #one. #two. #three. #four };
+		package: self class package name) install.
+	tx := soil newTransaction.
+	tx root add: (migrationClass new instVarNamed: #one put: 'current'; yourself).
+	tx markDirty: tx root.
+	tx makeRoot: tx root last.
+	tx commit.
+	soil close.
+	soil := nil.
+
+	readOnly := Soil path: self path.
+	readOnly readOnly: true.
+	readOnly open.
+	[ before := self fileSizes.
+	exportTx := readOnly newTransaction.
+	bytes := ByteArray streamContents: [ :stream |
+		(SoilGraphExporter new
+			transaction: exportTx;
+			addObject: exportTx root;
+			yourself)
+				stream: stream;
+				export ].
+	exportTx abort.
+	self assert: self fileSizes equals: before ]
+		ensure: [ readOnly close ].
+
+	"and what came out is a complete stream"
+	targetSoil := Soil createOnPath: self targetPath.
+	targetTx := targetSoil newTransaction.
+	importer := SoilGraphImporter new
+		transaction: targetTx;
+		stream: bytes readStream;
+		yourself.
+	importer import.
+	imported := importer importedObjects first.
+	self assert: (imported first instVarNamed: #one) equals: 'behind'.
+	self assert: (imported second instVarNamed: #one) equals: 'current'.
+	targetTx commit
 ]
 
 { #category : #tests }
@@ -1223,6 +1182,122 @@ SoilGraphExporterTest >> testFailedImportDoesNotCorruptBehaviorRegistryForOtherC
 ]
 
 { #category : #tests }
+SoilGraphExporterTest >> testImportIsVisibleToTheTransactionThatRanIt [
+	"An import writes its records straight into the segments, and a record is only readable
+	by a transaction whose readVersion is at least the version of the record - an imported
+	object has no older version to fall back to, so a record stamped too high reads as
+	nothing at all.
+
+	Here something else commits into the target after the importing transaction has
+	started, which is the normal state of a database in use: the database version moves on
+	while the transaction keeps the version it began with. The import has to stay readable
+	for that transaction, which is the one that will go on to use what it imported."
+
+	| tx bytes exportTx importer targetTx meanwhile |
+	tx := soil newTransaction.
+	tx root: (SoilTestGraphRoot new nested: 'exported'; yourself).
+	tx commit.
+
+	exportTx := soil newTransaction.
+	bytes := ByteArray streamContents: [ :stream |
+		(SoilGraphExporter new
+			transaction: exportTx;
+			addObject: exportTx root;
+			yourself)
+				stream: stream;
+				export ].
+	exportTx abort.
+
+	targetSoil := Soil createOnPath: self targetPath.
+	tx := targetSoil newTransaction.
+	tx root: (SoilTestGraphRoot new nested: 'target'; yourself).
+	tx commit.
+
+	"the importing transaction starts here ..."
+	targetTx := targetSoil newTransaction.
+	"... and somebody else commits before the import runs"
+	meanwhile := targetSoil newTransaction.
+	meanwhile root nested: 'moved on'.
+	meanwhile markDirty: meanwhile root.
+	meanwhile commit.
+	self assert: targetTx readVersion < targetSoil control databaseVersion.
+
+	importer := SoilGraphImporter new
+		transaction: targetTx;
+		stream: bytes readStream;
+		yourself.
+	importer import.
+	self assert: importer importedObjects first notNil.
+	self assert: importer importedObjects first nested equals: 'exported'.
+	targetTx commit
+]
+
+{ #category : #tests }
+SoilGraphExporterTest >> testImportOfALiveShapeBecomesTheNextVersionInTheTarget [
+	"The target holds an older shape as its current one and the import brings the shape of
+	the class as it lives in this image. That is not a conflict: it is what an ordinary
+	commit in the target would have produced, and the importer appends it as the next
+	version of the chain rather than reusing the description that is already there.
+
+	Was testImportRaisesOnGenuineShapeMismatch, which expected an Error here. The
+	protection that comment named - never silently reuse a description that does not fit -
+	still holds, and is asserted below: the imported object reads back with its own values,
+	which it could not if it had been read through the target's older description."
+
+	| tx bytes exportTx importer targetTx imported |
+	targetSoil := Soil createOnPath: self targetPath.
+	tx := targetSoil newTransaction.
+	tx root: (migrationClass new
+		instVarNamed: #one put: 'native-one';
+		instVarNamed: #two put: 'native-two';
+		instVarNamed: #three put: 'native-three';
+		yourself).
+	tx commit.
+
+	"reorder in the image - the target keeps its original shape as current"
+	migrationClass := (SoilBaseTestObject << #SOGraphExportMigrationObject
+		layout: FixedLayout;
+		slots: { #one. #three. #two };
+		package: self class package name) install.
+
+	tx := soil newTransaction.
+	tx root: (migrationClass new
+		instVarNamed: #one put: 1;
+		instVarNamed: #two put: 2;
+		instVarNamed: #three put: 3;
+		yourself).
+	tx commit.
+
+	exportTx := soil newTransaction.
+	bytes := ByteArray streamContents: [ :stream |
+		(SoilGraphExporter new
+			transaction: exportTx;
+			addObject: exportTx root;
+			yourself)
+				stream: stream;
+				export ].
+	exportTx abort.
+
+	targetTx := targetSoil newTransaction.
+	importer := SoilGraphImporter new
+		transaction: targetTx;
+		stream: bytes readStream;
+		yourself.
+	importer import.
+	imported := importer importedObjects first.
+	targetTx commit.
+
+	self assert: (imported instVarNamed: #one) equals: 1.
+	self assert: (imported instVarNamed: #two) equals: 2.
+	self assert: (imported instVarNamed: #three) equals: 3.
+
+	"and the object that was already there is untouched"
+	targetTx := targetSoil newTransaction.
+	self assert: (targetTx root instVarNamed: #two) equals: 'native-two'.
+	targetTx abort
+]
+
+{ #category : #tests }
 SoilGraphExporterTest >> testImportOfAShapeTheTargetKnowsAsAnOlderVersion [
 	"The stream carries a shape the target has already moved past: it holds a newer one as
 	current and the imported one behind it in the chain. That is what arrives from an image
@@ -1297,6 +1372,63 @@ SoilGraphExporterTest >> testImportOfAShapeTheTargetKnowsAsAnOlderVersion [
 					  nameAt: #SOGraphExportMigrationObject
 					  ifAbsent: [ self fail ]) index) size
 		equals: 2
+]
+
+{ #category : #tests }
+SoilGraphExporterTest >> testImportRefusesAStreamNamingAnUnregisteredReplacement [
+	"The export leaves an object out and names it; if the importing side registers nothing
+	under that name, there is nothing to point the references at. It is said before the
+	import writes anything, and the name is in the message."
+
+	| bytes targetTx |
+	bytes := self exportLeavingOutTwoObjects.
+	targetTx := self targetWithTwoStandIns.
+
+	self
+		should: [
+			(SoilGraphImporter new
+				transaction: targetTx;
+				stream: bytes readStream;
+				replaceObject: (targetTx root first) as: #first;
+				yourself)
+					import ]
+		raise: SoilInvalidReplacement.
+	targetTx abort
+]
+
+{ #category : #tests }
+SoilGraphExporterTest >> testImportRefusesAStreamOfAnotherFormatVersion [
+	"Everything after the version field is read by position, so a stream from another
+	version would not fail on its own - it would be read as if it were this one. The
+	refusal at the first field is the only place where the difference is still visible."
+
+	| tx bytes exportTx importer targetTx |
+	tx := soil newTransaction.
+	tx root: (migrationClass new instVarNamed: #one put: 1; yourself).
+	tx commit.
+	exportTx := soil newTransaction.
+	bytes := ByteArray streamContents: [ :stream |
+		(SoilGraphExporter new
+			transaction: exportTx;
+			addObject: exportTx root;
+			yourself)
+				stream: stream;
+				export ].
+	exportTx abort.
+
+	"say it is a version this importer does not read"
+	bytes
+		at: 1 put: 0;
+		at: 2 put: SoilGraphExporter formatVersion + 1.
+
+	targetSoil := Soil createOnPath: self targetPath.
+	targetTx := targetSoil newTransaction.
+	importer := SoilGraphImporter new
+		transaction: targetTx;
+		stream: bytes readStream;
+		yourself.
+	self should: [ importer import ] raise: SoilIncompatibleExportFormat.
+	targetTx abort
 ]
 
 { #category : #tests }
@@ -1396,165 +1528,6 @@ SoilGraphExporterTest >> testImportTakesTheNewestVersionOfAShapeThatOccursTwice 
 ]
 
 { #category : #tests }
-SoilGraphExporterTest >> testImportOfALiveShapeBecomesTheNextVersionInTheTarget [
-	"The target holds an older shape as its current one and the import brings the shape of
-	the class as it lives in this image. That is not a conflict: it is what an ordinary
-	commit in the target would have produced, and the importer appends it as the next
-	version of the chain rather than reusing the description that is already there.
-
-	Was testImportRaisesOnGenuineShapeMismatch, which expected an Error here. The
-	protection that comment named - never silently reuse a description that does not fit -
-	still holds, and is asserted below: the imported object reads back with its own values,
-	which it could not if it had been read through the target's older description."
-
-	| tx bytes exportTx importer targetTx imported |
-	targetSoil := Soil createOnPath: self targetPath.
-	tx := targetSoil newTransaction.
-	tx root: (migrationClass new
-		instVarNamed: #one put: 'native-one';
-		instVarNamed: #two put: 'native-two';
-		instVarNamed: #three put: 'native-three';
-		yourself).
-	tx commit.
-
-	"reorder in the image - the target keeps its original shape as current"
-	migrationClass := (SoilBaseTestObject << #SOGraphExportMigrationObject
-		layout: FixedLayout;
-		slots: { #one. #three. #two };
-		package: self class package name) install.
-
-	tx := soil newTransaction.
-	tx root: (migrationClass new
-		instVarNamed: #one put: 1;
-		instVarNamed: #two put: 2;
-		instVarNamed: #three put: 3;
-		yourself).
-	tx commit.
-
-	exportTx := soil newTransaction.
-	bytes := ByteArray streamContents: [ :stream |
-		(SoilGraphExporter new
-			transaction: exportTx;
-			addObject: exportTx root;
-			yourself)
-				stream: stream;
-				export ].
-	exportTx abort.
-
-	targetTx := targetSoil newTransaction.
-	importer := SoilGraphImporter new
-		transaction: targetTx;
-		stream: bytes readStream;
-		yourself.
-	importer import.
-	imported := importer importedObjects first.
-	targetTx commit.
-
-	self assert: (imported instVarNamed: #one) equals: 1.
-	self assert: (imported instVarNamed: #two) equals: 2.
-	self assert: (imported instVarNamed: #three) equals: 3.
-
-	"and the object that was already there is untouched"
-	targetTx := targetSoil newTransaction.
-	self assert: (targetTx root instVarNamed: #two) equals: 'native-two'.
-	targetTx abort
-]
-
-{ #category : #private }
-SoilGraphExporterTest >> importTheNextShapeOverALaterCommit [
-	"what a space import did to 69fdb5e3: the target wrote the first shape of a class at a
-	commit after others, the class moved on in the image, and the import brought the new
-	shape. The importer writes it as the next version of the description under its own
-	number, 2, and the version before it carries the number of its commit, which is
-	higher. Answers the id of the description"
-	| tx bytes exportTx targetTx descriptionId chain |
-	targetSoil := Soil createOnPath: self targetPath.
-	#( #first #second ) do: [ :label |
-		tx := targetSoil newTransaction.
-		tx root: (SoilTestNestedObject new label: label; yourself).
-		tx commit ].
-	tx := targetSoil newTransaction.
-	tx root: (migrationClass new
-		instVarNamed: #one put: 'native-one';
-		instVarNamed: #two put: 'native-two';
-		instVarNamed: #three put: 'native-three';
-		yourself).
-	tx commit.
-
-	migrationClass := (SoilBaseTestObject << #SOGraphExportMigrationObject
-		layout: FixedLayout;
-		slots: { #one. #three. #two };
-		package: self class package name) install.
-	tx := soil newTransaction.
-	tx root: (migrationClass new
-		instVarNamed: #one put: 1;
-		instVarNamed: #two put: 2;
-		instVarNamed: #three put: 3;
-		yourself).
-	tx commit.
-	exportTx := soil newTransaction.
-	bytes := ByteArray streamContents: [ :stream |
-		(SoilGraphExporter new
-			transaction: exportTx;
-			addObject: exportTx root;
-			yourself)
-				stream: stream;
-				export ].
-	exportTx abort.
-
-	targetTx := targetSoil newTransaction.
-	(SoilGraphImporter new
-		transaction: targetTx;
-		stream: bytes readStream;
-		yourself) import.
-	targetTx commit.
-
-	descriptionId := targetSoil behaviorRegistry
-		nameAt: migrationClass soilBehaviorIdentifier
-		ifAbsent: [ nil ].
-	chain := targetSoil objectRepository metaSegment allVersionsAt: descriptionId index.
-	self assert: chain size equals: 2.
-	self assert: chain first version < chain last version.
-	^ descriptionId
-]
-
-{ #category : #tests }
-SoilGraphExporterTest >> testAnImportedNextShapeIsNoBrokenVersionChain [
-	"in 69fdb5e3 the check took the chain of a description an import had extended for
-	broken, because the version before it carries the higher record version, and offered
-	to cut it. In the meta segment the record version does not order a chain"
-	| tracker |
-	self importTheNextShapeOverALaterCommit.
-	tracker := SoilDatabaseConsistencyTracker new.
-	SoilTrackingVisitor new
-		addTracker: tracker;
-		track: targetSoil.
-	self assert: (tracker findings noneSatisfy: [ :each | each class = SoilBrokenVersionChain ])
-]
-
-{ #category : #tests }
-SoilGraphExporterTest >> testACutOfAnImportedDescriptionChainIsRefused [
-	"the cut the check offered for 69fdb5e3, chosen after all - a finding keeps the actions
-	it offered, in the metabase for one. Objects name a version of a description by its
-	number: cut after version 2, the object written with version 1 could not be read"
-	| descriptionId segment repair tx |
-	descriptionId := self importTheNextShapeOverALaterCommit.
-	segment := targetSoil objectRepository metaSegment.
-	repair := (SoilRepairVisitor on: targetSoil)
-		repair: { SoilCutVersionChain
-			segment: 0
-			index: descriptionId index
-			position: (segment allVersionsAt: descriptionId index) first position };
-		yourself.
-	self assert: repair repaired isEmpty.
-	self assert: repair failed size equals: 1.
-	self assert: (segment allVersionsAt: descriptionId index) size equals: 2.
-	tx := targetSoil newTransaction.
-	self assert: (tx root instVarNamed: #two) equals: 'native-two'.
-	tx abort
-]
-
-{ #category : #tests }
 SoilGraphExporterTest >> testImportedBehaviorSurvivesCloseAndReopenEvenWithoutOtherChanges [
 	"SoilGraphImporter writes behavior descriptions and object data directly to the
 	segments, bypassing the transaction's normal markDirty:/commitStrategy tracking.
@@ -1615,4 +1588,31 @@ SoilGraphExporterTest >> testImportedBehaviorSurvivesCloseAndReopenEvenWithoutOt
 	self assert: ((tx objectWithId: importedOid) instVarNamed: #one) equals: 1.
 	self assert: ((tx objectWithId: importedOid) instVarNamed: #two) equals: 2.
 	self assert: ((tx objectWithId: importedOid) instVarNamed: #three) equals: 3
+]
+
+{ #category : #tests }
+SoilGraphExporterTest >> testReplacementsArePairedByNameNotByPosition [
+	"Two left-out objects, registered on the importing side in the opposite order. What
+	pairs them is the name both sides used, so the order they were registered in does not
+	matter - pairing them by position, as the import used to, would swap them here and say
+	nothing about it."
+
+	| bytes targetTx importer imported |
+	bytes := self exportLeavingOutTwoObjects.
+	targetTx := self targetWithTwoStandIns.
+
+	importer := SoilGraphImporter new
+		transaction: targetTx;
+		stream: bytes readStream;
+		replaceObject: (targetTx root second) as: #second;
+		replaceObject: (targetTx root first) as: #first;
+		yourself.
+	importer import.
+	imported := importer importedObjects first.
+
+	"read before the commit: these are proxies and would fault against a transaction that
+	is gone by the time the assertion looks at them"
+	self assert: (imported nested first) nested equals: 'target first'.
+	self assert: (imported nested second) nested equals: 'target second'.
+	targetTx commit
 ]

@@ -50,20 +50,6 @@ SoilConsistencyTest >> tearDown [
 ]
 
 { #category : #tests }
-SoilConsistencyTest >> testAGarbageCollectLeavesTheDatabaseConsistent [
-	"the GC must leave the database I3/I6-consistent."
-	self commitSampleGraph.
-	soil garbageCollect.
-	self assertConsistent
-]
-
-{ #category : #tests }
-SoilConsistencyTest >> testAHealthyDatabaseIsConsistent [
-	self commitSampleGraph.
-	self assertConsistent
-]
-
-{ #category : #tests }
 SoilConsistencyTest >> testADatabaseWithAnIndexIsConsistent [
 	"an index page of the latest version is not bogus. The check still stopped at
 	version 2, and every index written since the pages got their back links was
@@ -77,6 +63,20 @@ SoilConsistencyTest >> testADatabaseWithAnIndexIsConsistent [
 	tx root: dict.
 	dict at: 1 put: (SoilTestNestedObject new label: #one).
 	tx commit.
+	self assertConsistent
+]
+
+{ #category : #tests }
+SoilConsistencyTest >> testAGarbageCollectLeavesTheDatabaseConsistent [
+	"the GC must leave the database I3/I6-consistent."
+	self commitSampleGraph.
+	soil garbageCollect.
+	self assertConsistent
+]
+
+{ #category : #tests }
+SoilConsistencyTest >> testAHealthyDatabaseIsConsistent [
+	self commitSampleGraph.
 	self assertConsistent
 ]
 

@@ -97,7 +97,6 @@ SoilObjectSegmentTest >> testAVersionChainThatCirclesIsRefused [
 			path exists ifTrue: [ path deleteAll ] ]
 ]
 
-
 { #category : #tests }
 SoilObjectSegmentTest >> testPutAllWritesWhatAtPutBytesWritesOneByOne [
 	"records written together land where writing them one after the other puts them, byte
