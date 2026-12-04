@@ -20,7 +20,7 @@ SoilRemoveKeyEntry class >> journalTypeCode [
 
 { #category : #accessing }
 SoilRemoveKeyEntry >> address [
-	^ key asByteArray asString
+	^ self key asByteArray asString
 ]
 
 { #category : #committing }
@@ -33,12 +33,12 @@ SoilRemoveKeyEntry >> commitIn: soil recovery: aBoolean [
 	aBoolean 
 		ifTrue: [ 
 			index hasUniqueKeys 
-				ifTrue: [ iterator removeKey: key ifAbsent: [ "ignore missing key" ] ]
-				ifFalse: [ iterator removeKey: key value: oldValue ifAbsent: [ "ignore missing key" ] ] ]
+				ifTrue: [ iterator removeKey: self key ifAbsent: [ "ignore missing key" ] ]
+				ifFalse: [ iterator removeKey: self key value: oldValue ifAbsent: [ "ignore missing key" ] ] ]
 		ifFalse: [ 
 			index hasUniqueKeys 
-				ifTrue: [ iterator removeKey: key ]
-				ifFalse: [ iterator removeKey: key value: oldValue ]
+				ifTrue: [ iterator removeKey: self key ]
+				ifFalse: [ iterator removeKey: self key value: oldValue ]
 			 ].
 	iterator updateCurrentTransaction: transactionId 
 ]
@@ -52,7 +52,7 @@ SoilRemoveKeyEntry >> context [
 SoilRemoveKeyEntry >> isForItem: anItem index: indexId [
 	id = indexId ifFalse: [ ^false ].
 	
-	^ key = anItem key and: [
+	^ self key = anItem key and: [
 		anItem value isRemoved and: [
 			anItem value isRestorable and: [
 				SoilIndexItemsPage value: anItem value removedId matches: oldValue ] ] ]
@@ -61,8 +61,9 @@ SoilRemoveKeyEntry >> isForItem: anItem index: indexId [
 
 { #category : #accessing }
 SoilRemoveKeyEntry >> key [
-
-	^ key
+	"the key may be given as a block or as a SoilLateKey, like the key of a SoilAddKeyEntry, for a key that depends on
+	the id of a new object, which is only set when the transaction commits"
+	^ key value
 ]
 
 { #category : #accessing }
@@ -106,10 +107,18 @@ SoilRemoveKeyEntry >> readFrom: aStream [
 	oldValue := (aStream next: aStream nextLengthEncodedInteger) asSoilObjectId .
 ]
 
+{ #category : #resolving }
+SoilRemoveKeyEntry >> resolveLateKey [
+	"see SoilAddKeyEntry>>#resolveLateKey"
+	key := (key isKindOf: SoilLateKey)
+		ifTrue: [ key resolve ]
+		ifFalse: [ key value ]
+]
+
 { #category : #writing }
 SoilRemoveKeyEntry >> writeOn: aStream [ 
 	| keyByteArray oldValueByteArray |
-	keyByteArray := key asByteArray.
+	keyByteArray := self key asByteArray.
 	oldValueByteArray := oldValue asByteArray.
 	super writeOn: aStream.
 	aStream 

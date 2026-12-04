@@ -125,6 +125,16 @@ SoilAddKeyEntry >> readOldValueFrom: aStream [
 		ifFalse: [ (aStream next: oldValueSize) asSoilObjectId ]
 ]
 
+{ #category : #resolving }
+SoilAddKeyEntry >> resolveLateKey [
+	"a key that was given as a block or as a SoilLateKey is made now, when the ids of the new objects are set, and
+	the entry holds the number from then on, see SoilTransaction>>#buildJournal. A SoilLateKey whose ids are not
+	set is an error here, the commit fails with it before anything is written"
+	key := (key isKindOf: SoilLateKey)
+		ifTrue: [ key resolve ]
+		ifFalse: [ key value ]
+]
+
 { #category : #accessing }
 SoilAddKeyEntry >> value [ 
 	^ value

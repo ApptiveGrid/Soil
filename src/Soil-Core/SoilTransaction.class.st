@@ -16,7 +16,9 @@ Class {
 		'commitStrategy',
 		'changedBehaviorDescriptions',
 		'needsCheckpoint',
-		'commitValidations'
+		'commitValidations',
+		'provisionalObjectIds',
+		'lateKeyIndexes'
 	],
 	#category : #'Soil-Core-Model'
 }
@@ -332,6 +334,9 @@ SoilTransaction >> behaviorVersionsUpTo: aSOBehaviorDescription [
 { #category : #accessing }
 SoilTransaction >> buildJournal [
 	self journal index: writeVersion.
+	"the ids of the new objects are set, so the keys that contain one are made now. Everything below,
+	the normalization, the conflicts, the journal on disk and its cache, sees numbers only"
+	journal resolveLateKeys.
 	self normalizeJournal.
 	"add entries for updating the last index of each modified 
 	segment"
@@ -395,6 +400,9 @@ SoilTransaction >> continue [
 		persistentRecord := record asPersistentClusterVersion.
 		objectMap at: record object put: persistentRecord.
 		idMap at: record objectId put: persistentRecord ].
+	"the page of an index that held a key with the id of a new object holds the provisional key of this
+	transaction, the persistent index the final one: the transaction reads the persistent one again"
+	self forgetLateKeys.
 	commitStrategy reset.
 	self flag: #todo.
 	"we change the readVersion here so we can read back the 
@@ -489,6 +497,16 @@ SoilTransaction >> findRecords: aBlock [
 		find: aBlock 
 		in: self;
 		records
+]
+
+{ #category : #committing }
+SoilTransaction >> forgetLateKeys [
+	"the indexes that wrote a key with the id of a new object take their copy of the persistent index anew, and the
+	provisional ids of the transaction are gone. Called when the transaction continues after a commit"
+	lateKeyIndexes ifNotNil: [ :indexes |
+		indexes do: [ :each | each forgetLateKeys ].
+		lateKeyIndexes := nil ].
+	provisionalObjectIds := nil
 ]
 
 { #category : #testing }
@@ -794,6 +812,16 @@ SoilTransaction >> printOn: aStream [
 	aStream << 'transaction read: ' << readVersion asString << ', write: ' << writeVersion asString
 ]
 
+{ #category : #accessing }
+SoilTransaction >> provisionalObjectIdFor: anObjectId [
+	"the object id that stands in for anObjectId, which has no index yet, in the keys of an index until the transaction
+	commits: another one for each new object, the same each time it is asked for the same object. It is in the segment
+	16rFFFF, which no object is in, so it is never an id of the database, and it is the same only in this transaction"
+	^ (provisionalObjectIds ifNil: [ provisionalObjectIds := IdentityDictionary new ])
+		at: anObjectId
+		ifAbsentPut: [ SoilObjectId segment: 16rFFFF index: provisionalObjectIds size + 1 ]
+]
+
 { #category : #api }
 SoilTransaction >> proxyForObjectId: aSOObjectId [ 
 	^ aSOObjectId asSoilObjectProxy 
@@ -845,6 +873,12 @@ SoilTransaction >> recordWithId: objectId [
 	^ self objectRepository 
 		at: objectId 
 		version: readVersion
+]
+
+{ #category : #adding }
+SoilTransaction >> registerLateKeyIndex: aDerivedIndex [
+	"aDerivedIndex wrote a key with the id of a new object, see SoilDerivedIndex>>#keyForValue:primaryKey:"
+	(lateKeyIndexes ifNil: [ lateKeyIndexes := IdentitySet new ]) add: aDerivedIndex
 ]
 
 { #category : #accessing }

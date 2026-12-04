@@ -83,6 +83,12 @@ SoilJournalEntry >> readFrom: aStream [
 	version := aStream next  
 ]
 
+{ #category : #resolving }
+SoilJournalEntry >> resolveLateKey [
+	"an entry that holds a key that depends on the id of a new object makes it final, see
+	SoilTransactionJournal>>#resolveLateKeys. The others have nothing to do"
+]
+
 { #category : #writing }
 SoilJournalEntry >> writeOn: aStream [ 
 	aStream 

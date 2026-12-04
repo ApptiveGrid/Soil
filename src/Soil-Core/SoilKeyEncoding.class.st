@@ -10,6 +10,8 @@ error.
   'aa' before 'b', not by their length.
 - ByteArray: the same.
 - a non-negative Integer: big endian, right aligned, zeros to the left. They order numerically.
+- a SoilObjectId that has its index, and a SoilCompositeKey of object ids and byte arrays, whose bytes are those of its
+  parts one after the other: their bytes, left aligned like a byte array. An id that has no index yet is an error.
 Everything else is an error with the value in the message: nil, a WideString, a negative number, a
 Float, a Date, a Boolean. A SoilUnsupportedError, whether the value is put into an index or only
 compared.
@@ -54,6 +56,18 @@ SoilKeyEncoding >> encode: aValue width: anInteger [
 				aValue printString , ' is ' , bytes size asString , ' bytes and does not fit in '
 				, anInteger asString , ' bytes' ].
 		^ bytes , (ByteArray new: anInteger - bytes size) ].
+	((aValue isKindOf: SoilObjectId) or: [ aValue isKindOf: SoilCompositeKey ]) ifTrue: [
+		bytes := (aValue isKindOf: SoilObjectId)
+			ifTrue: [
+				aValue isInitialized ifFalse: [
+					^ SoilUnsupportedError signal: aValue printString , ' has no index yet, the object is not committed' ].
+				aValue asByteArray ]
+			ifFalse: [ aValue asByteArray ].
+		bytes size > anInteger ifTrue: [
+			^ SoilUnsupportedError signal:
+				aValue printString , ' is ' , bytes size asString , ' bytes and does not fit in '
+				, anInteger asString , ' bytes' ].
+		^ bytes , (ByteArray new: anInteger - bytes size) ].
 	(aValue isInteger and: [ aValue >= 0 ]) ifTrue: [
 		aValue highBit > (anInteger * 8) ifTrue: [
 			^ SoilUnsupportedError signal:
@@ -90,5 +104,11 @@ SoilKeyEncoding >> naturalSizeOf: aValue [
 		ifFalse: [
 			(self isBytesLike: aValue)
 				ifTrue: [ aValue size ]
-				ifFalse: [ 1 ] ]
+				ifFalse: [
+					(aValue isKindOf: SoilObjectId)
+						ifTrue: [ 8 ]
+						ifFalse: [
+							(aValue isKindOf: SoilCompositeKey)
+								ifTrue: [ aValue asByteArray size ]
+								ifFalse: [ 1 ] ] ] ]
 ]

@@ -221,6 +221,13 @@ SoilTransactionJournal >> readVersion [
 	^ entries first readVersion
 ]
 
+{ #category : #committing }
+SoilTransactionJournal >> resolveLateKeys [
+	"the entries that hold a key that depends on the id of a new object make it final. The ids are set when this is
+	called, see SoilTransaction>>#buildJournal, and no entry holds anything but a number afterwards"
+	entries do: [ :each | each resolveLateKey ]
+]
+
 { #category : #accessing }
 SoilTransactionJournal >> size [ 
 	^ entries size

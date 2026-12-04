@@ -35,7 +35,8 @@ Class {
 		'transaction',
 		'multiKey',
 		'buildState',
-		'buildPosition'
+		'buildPosition',
+		'lateKeys'
 	],
 	#category : #'Soil-Core-Index-Common'
 }
@@ -75,7 +76,7 @@ SoilDerivedIndex class >> uniqueSelector: aSymbol keySize: anInteger [
 
 { #category : #accessing }
 SoilDerivedIndex class >> soilTransientInstVars [
-	^ #( index segment transaction )
+	^ #( index segment transaction lateKeys )
 ]
 
 { #category : #visiting }
@@ -85,15 +86,16 @@ SoilDerivedIndex >> acceptSoil: aSoilVisitor [
 
 { #category : #adding }
 SoilDerivedIndex >> addKey: aKey objectId: objectId [
-	"aKey is the key built with #keyFor:primaryKey:, it does not depend on the object id, so the
-	entry of a new object is found in this transaction already"
+	"aKey is the key built with #keyFor:primaryKey:, it does not depend on the object id of the element, so the
+	entry of a new object is found in this transaction already. When it depends on the object id of another
+	new object the journal entry holds a late key, see #journalKeyFor:"
 	| oldValue |
 	oldValue := self newIterator at: aKey add: objectId.
 
 	transaction addJournalEntry: (SoilAddKeyEntry new
 			 segment: [ self segment ];
 			 id: id;
-			 key: (self index indexKey: aKey);
+			 key: (self journalKeyFor: aKey);
 			 value: objectId;
 			 oldValue: oldValue).
 	^ objectId
@@ -115,7 +117,7 @@ SoilDerivedIndex >> at: aValue ifAbsent: aBlock [
 	"the object whose attribute is aValue, for a unique index. The value is encoded like the one
 	of an added object"
 	| key |
-	key := [ layout keyFor: aValue primaryKey: nil ]
+	key := [ layout keyFor: (self provisionalValueFor: aValue) primaryKey: nil ]
 		on: SoilUnsupportedError
 		do: [ :error |
 			SoilUnsupportedError signal: 'derived index on #' , selector asString , ': ' , error messageText ].
@@ -251,10 +253,28 @@ SoilDerivedIndex >> isPresentOnDisk [
 	^ self index isPresentOnDisk
 ]
 
+{ #category : #private }
+SoilDerivedIndex >> finalKeyFor: anAttribute primaryKey: aByteArray [
+	"the key for an attribute whose ids all have their index, see SoilLateKey>>#resolve. An id that has none is an
+	error: the object it belongs to is not written by the commit"
+	^ [ layout keyFor: anAttribute primaryKey: aByteArray ]
+		on: SoilUnsupportedError
+		do: [ :error |
+			SoilUnsupportedError signal: 'derived index on #' , selector asString , ': ' , error messageText ]
+]
+
 { #category : #searching }
 SoilDerivedIndex >> find: aValue [
 	"all objects whose attribute is aValue, in the order of their primary keys"
 	^ (self queryFor: aValue) iterator upToEnd
+]
+
+{ #category : #private }
+SoilDerivedIndex >> forgetLateKeys [
+	"the transaction committed and goes on. What the page of this index holds under provisional keys is in the persistent
+	index under the final ones now, so the copy is made anew from it, see SoilTransaction>>#forgetLateKeys"
+	lateKeys := nil.
+	index := nil
 ]
 
 { #category : #testing }
@@ -276,6 +296,18 @@ SoilDerivedIndex >> isUnique [
 	^ layout isUnique
 ]
 
+{ #category : #journal }
+SoilDerivedIndex >> journalKeyFor: aKey [
+	"the key a journal entry holds for aKey, a ByteArray of the whole key size or its number: the number, or for a key
+	with a provisional id the SoilLateKey that makes the final key when the transaction commits. Both entries for such
+	a key, the add and the removal, hold the same, so that they cancel each other when both are in a transaction"
+	| number |
+	number := self index indexKey: aKey.
+	^ lateKeys
+		ifNil: [ number ]
+		ifNotNil: [ :late | late at: number ifAbsent: [ number ] ]
+]
+
 { #category : #accessing }
 SoilDerivedIndex >> keyFor: anObject primaryKey: aByteArray [
 	"the key of anObject, a ByteArray of the whole key size. The attribute may not be
@@ -286,11 +318,20 @@ SoilDerivedIndex >> keyFor: anObject primaryKey: aByteArray [
 { #category : #accessing }
 SoilDerivedIndex >> keyForValue: aValue primaryKey: aByteArray [
 	"the key of the entry of the element with primary key aByteArray for the value aValue, a
-	ByteArray of the whole key size"
-	^ [ layout keyFor: aValue primaryKey: aByteArray ]
+	ByteArray of the whole key size. A value that contains the id of an object that is new in the transaction, an
+	id that has no index yet, gets the key with the provisional id of the transaction in its place, see
+	SoilTransaction>>#provisionalObjectIdFor:. The key is the same each time it is asked for, so the page of the
+	transaction holds one entry for each new object. The final key is made when the transaction commits, see
+	#journalKeyFor:"
+	| provisional key |
+	provisional := self provisionalValueFor: aValue.
+	key := [ layout keyFor: provisional primaryKey: aByteArray ]
 		on: SoilUnsupportedError
 		do: [ :error |
-			SoilUnsupportedError signal: 'derived index on #' , selector asString , ': ' , error messageText ]
+			SoilUnsupportedError signal: 'derived index on #' , selector asString , ': ' , error messageText ].
+	provisional == aValue ifFalse: [
+		self rememberLateKey: key attribute: aValue primaryKey: aByteArray ].
+	^ key
 ]
 
 { #category : #accessing }
@@ -361,6 +402,31 @@ SoilDerivedIndex >> primaryKeySize: anInteger [
 		primaryKeySize: anInteger
 ]
 
+{ #category : #private }
+SoilDerivedIndex >> provisionalIdFor: anObjectId [
+	transaction ifNil: [
+		^ SoilUnsupportedError signal: 'derived index on #' , selector asString , ': ' , anObjectId printString
+			, ' has no index yet and the index is not in a transaction' ].
+	^ transaction provisionalObjectIdFor: anObjectId
+]
+
+{ #category : #private }
+SoilDerivedIndex >> provisionalValueFor: aValue [
+	"aValue, or when it is an object id that has no index yet, or a SoilCompositeKey with such a part, the same with
+	the provisional id of the transaction in its place, see SoilTransaction>>#provisionalObjectIdFor:"
+	(aValue isKindOf: SoilObjectId) ifTrue: [
+		^ aValue isInitialized ifTrue: [ aValue ] ifFalse: [ self provisionalIdFor: aValue ] ].
+	(aValue isKindOf: SoilCompositeKey) ifTrue: [
+		^ aValue hasUninitializedIds
+			ifTrue: [
+				aValue collectParts: [ :each |
+					((each isKindOf: SoilObjectId) and: [ each isInitialized not ])
+						ifTrue: [ self provisionalIdFor: each ]
+						ifFalse: [ each ] ] ]
+			ifFalse: [ aValue ] ].
+	^ aValue
+]
+
 { #category : #searching }
 SoilDerivedIndex >> query [
 	"a query for the whole index, in key order"
@@ -370,14 +436,19 @@ SoilDerivedIndex >> query [
 { #category : #searching }
 SoilDerivedIndex >> queryFor: aValue [
 	"a query for the entries whose attribute is aValue"
-	^ self query range: (self rangeSignalling: [ layout rangeFor: aValue ]); yourself
+	^ self query range: (self rangeSignalling: [ layout rangeFor: (self provisionalValueFor: aValue) ]); yourself
 ]
 
 { #category : #searching }
 SoilDerivedIndex >> queryFrom: aLowValue to: aHighValue [
 	"a query for the entries whose attribute lies from aLowValue to aHighValue, both included, nil for
 	an open end"
-	^ self query range: (self rangeSignalling: [ layout rangeFrom: aLowValue to: aHighValue ]); yourself
+	^ self query
+		range: (self rangeSignalling: [
+			layout
+				rangeFrom: (self provisionalValueFor: aLowValue)
+				to: (self provisionalValueFor: aHighValue) ]);
+		yourself
 ]
 
 { #category : #searching }
@@ -386,7 +457,11 @@ SoilDerivedIndex >> queryFrom: aLowValue to: aHighValue includeFirst: firstBoole
 	included or not, nil for an open end"
 	^ self query
 		range: (self rangeSignalling: [
-			layout rangeFrom: aLowValue to: aHighValue includeFirst: firstBoolean includeLast: lastBoolean ]);
+			layout
+				rangeFrom: (self provisionalValueFor: aLowValue)
+				to: (self provisionalValueFor: aHighValue)
+				includeFirst: firstBoolean
+				includeLast: lastBoolean ]);
 		yourself
 ]
 
@@ -394,6 +469,24 @@ SoilDerivedIndex >> queryFrom: aLowValue to: aHighValue includeFirst: firstBoole
 SoilDerivedIndex >> queryStartingWith: someBytes [
 	"a query for the entries whose attribute starts with someBytes, a string or a byte array"
 	^ self query range: (self rangeSignalling: [ layout rangeStartingWith: someBytes ]); yourself
+]
+
+{ #category : #private }
+SoilDerivedIndex >> rememberLateKey: aKey attribute: anAttribute primaryKey: aByteArray [
+	"aKey was made with provisional ids for the attribute anAttribute, see #keyForValue:primaryKey:. It is
+	remembered under its number so that the journal entries for it, which are made with the key and not with the
+	attribute, can make the final key"
+	| number |
+	number := self index indexKey: aKey.
+	(lateKeys ifNil: [ lateKeys := Dictionary new ])
+		at: number
+		ifAbsentPut: [
+			SoilLateKey
+				index: self
+				provisional: number
+				attribute: anAttribute
+				primaryKey: aByteArray ].
+	transaction registerLateKeyIndex: self
 ]
 
 { #category : #removing }
@@ -405,7 +498,7 @@ SoilDerivedIndex >> removeKey: aKey [
 	transaction addJournalEntry: (SoilRemoveKeyEntry new
 			segment: [ self segment ];
 			id: id;
-			key: (self index indexKey: aKey);
+			key: (self journalKeyFor: aKey);
 			oldValue: oldValue asSoilObjectId).
 	^ oldValue
 ]
