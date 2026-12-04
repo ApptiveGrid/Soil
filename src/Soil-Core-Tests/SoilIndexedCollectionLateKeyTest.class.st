@@ -91,6 +91,28 @@ SoilIndexedCollectionLateKeyTest >> itemIn: aTransaction id: anId [
 ]
 
 { #category : #helpers }
+SoilIndexedCollectionLateKeyTest >> millisecondsToHoldBackAndTakeBack: aNumber [
+	"holds back the entries of aNumber deferred keys in the derived index, asks for each, and takes them all back.
+	Answers the milliseconds that took, the making of the keys not counted"
+	| tx derived keys holders |
+	self committedCollection.
+	tx := soil newTransaction.
+	derived := tx root indexFor: #targetKeys.
+	keys := (1 to: aNumber) collect: [ :each |
+		derived
+			keyForValue: (SoilCompositeKey parts: { tx newObjectId. #[0 0 0 0 0 0 0 7] })
+			primaryKey: #[1 2 3 4 5 6 7 8] ].
+	holders := (1 to: aNumber) collect: [ :each | tx newObjectId ].
+	^ [
+		keys with: holders do: [ :key :holder | derived addKey: key objectId: holder ].
+		keys with: holders do: [ :key :holder |
+			self assert: (derived includesKey: key).
+			self assert: (derived holdsKey: key objectId: holder) ].
+		keys do: [ :key | derived removeKey: key ].
+		self deny: (derived includesKey: keys first) ] timeToRun asMilliSeconds
+]
+
+{ #category : #helpers }
 SoilIndexedCollectionLateKeyTest >> newCollection [
 	^ SoilIndexedCollection new
 		index: ((SoilIndexedDictionary newWithBackend: SoilSkipList) keySize: 8; maxLevel: 16; yourself) selector: #id;
@@ -186,23 +208,6 @@ SoilIndexedCollectionLateKeyTest >> testACommitThatFailsBeforeTheEntriesWereWrit
 	self should: [ a commit ] raise: SoilUnsupportedError.
 	self deny: a isConsumed.
 	self should: [ a commit ] raise: SoilUnsupportedError
-]
-
-{ #category : #tests }
-SoilIndexedCollectionLateKeyTest >> testADeferredKeyNeverReachesTheIndex [
-	| tx derived key |
-	self committedCollection.
-	tx := soil newTransaction.
-	derived := tx root indexFor: #targetKeys.
-	key := derived
-		keyForValue: (SoilCompositeKey parts: { tx newObjectId. #[0 0 0 0 0 0 0 7] })
-		primaryKey: #[1 2 3 4 5 6 7 8].
-	self assert: (key isKindOf: SoilDeferredKey).
-	self should: [ derived addKey: key objectId: tx newObjectId ] raise: SoilUnsupportedError.
-	self should: [ derived removeKey: key ] raise: SoilUnsupportedError.
-	self should: [ derived includesKey: key ] raise: SoilUnsupportedError.
-	self should: [ derived holdsKey: key objectId: tx newObjectId ] raise: SoilUnsupportedError.
-	self assert: (self indexEntriesOf: tx) isEmpty
 ]
 
 { #category : #tests }
@@ -304,6 +309,28 @@ SoilIndexedCollectionLateKeyTest >> testAnIdOfAnObjectThatIsNotCommittedFailsThe
 ]
 
 { #category : #tests }
+SoilIndexedCollectionLateKeyTest >> testAnIndexHoldsBackTheEntryOfADeferredKey [
+	| tx derived key holder |
+	self committedCollection.
+	tx := soil newTransaction.
+	derived := tx root indexFor: #targetKeys.
+	key := derived
+		keyForValue: (SoilCompositeKey parts: { tx newObjectId. #[0 0 0 0 0 0 0 7] })
+		primaryKey: #[1 2 3 4 5 6 7 8].
+	self assert: (key isKindOf: SoilDeferredKey).
+	holder := tx newObjectId.
+	derived addKey: key objectId: holder.
+	self assert: (derived includesKey: key).
+	self assert: (derived holdsKey: key objectId: holder).
+	self deny: (derived holdsKey: key objectId: tx newObjectId).
+	self assert: (self indexEntriesOf: tx) isEmpty.
+	self assert: (derived removeKey: key) equals: holder.
+	self deny: (derived includesKey: key).
+	self should: [ derived removeKey: key ] raise: SoilUnsupportedError.
+	self assert: (self indexEntriesOf: tx) isEmpty
+]
+
+{ #category : #tests }
 SoilIndexedCollectionLateKeyTest >> testBackgroundBuildMeetsAWriterThatPutsANewTarget [
 	| tx old new more |
 	tx := soil newTransaction.
@@ -387,6 +414,17 @@ SoilIndexedCollectionLateKeyTest >> testConcurrentTransactionsWithNewTargetsDoNo
 	self assert: (self holdersOf: (self itemIn: first id: 'a') in: first) equals: #( 'h1' ).
 	self assert: (self holdersOf: (self itemIn: first id: 'b') in: first) equals: #( 'h2' ).
 	self assert: (self entriesOf: first) equals: 2
+]
+
+{ #category : #tests }
+SoilIndexedCollectionLateKeyTest >> testHeldBackEntriesAreHandledInLinearTime [
+	"holding back, asking for and taking back the entries of many deferred keys takes as much longer as there are more
+	of them: four times the entries take about four times as long, quadratic would be sixteen times"
+	| small large |
+	self millisecondsToHoldBackAndTakeBack: 500.
+	small := (self millisecondsToHoldBackAndTakeBack: 5000) max: 1.
+	large := self millisecondsToHoldBackAndTakeBack: 20000.
+	self assert: large < (small * 10)
 ]
 
 { #category : #tests }
@@ -496,6 +534,21 @@ SoilIndexedCollectionLateKeyTest >> testJournalOnDiskHasTheFinalKey [
 		(each isKindOf: SoilAddKeyEntry) and: [ each id = derived id ] ]) first.
 	expected := derived indexKey: id asByteArray , target field , primary.
 	self assert: entry key equals: expected
+]
+
+{ #category : #tests }
+SoilIndexedCollectionLateKeyTest >> testManyNewTargetsAndHoldersInOneTransaction [
+	| tx count targets |
+	count := 10000.
+	tx := soil newTransaction.
+	tx root: self newCollection.
+	targets := (1 to: count) collect: [ :each |
+		self addItem: (SoilReferencingItem id: 't' , each printString) in: tx ].
+	targets withIndexDo: [ :target :each |
+		self addItem: (SoilReferencingItem id: 'h' , each printString targets: { target }) in: tx ].
+	tx commit.
+	tx := soil newTransaction.
+	self assert: (self entriesOf: tx) equals: count
 ]
 
 { #category : #tests }

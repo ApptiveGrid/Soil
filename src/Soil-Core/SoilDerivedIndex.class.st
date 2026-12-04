@@ -35,7 +35,9 @@ Class {
 		'transaction',
 		'multiKey',
 		'buildState',
-		'buildPosition'
+		'buildPosition',
+		'heldBack',
+		'heldSequence'
 	],
 	#category : #'Soil-Core-Index-Common'
 }
@@ -75,7 +77,7 @@ SoilDerivedIndex class >> uniqueSelector: aSymbol keySize: anInteger [
 
 { #category : #accessing }
 SoilDerivedIndex class >> soilTransientInstVars [
-	^ #( index segment transaction )
+	^ #( index segment transaction heldBack heldSequence )
 ]
 
 { #category : #visiting }
@@ -85,10 +87,11 @@ SoilDerivedIndex >> acceptSoil: aSoilVisitor [
 
 { #category : #adding }
 SoilDerivedIndex >> addKey: aKey objectId: objectId [
-	"aKey is the key built with #keyFor:primaryKey:, it does not depend on the object id, so the
-	entry of a new object is found in this transaction already"
+		"aKey is the key built with #keyFor:primaryKey:, it does not depend on the object id, so the
+	entry of a new object is found in this transaction already. The entry of a deferred key is held back
+	until the transaction commits, see #holdBack:objectId:"
 	| oldValue |
-	self assertNotDeferred: aKey.
+	(aKey isKindOf: SoilDeferredKey) ifTrue: [ ^ self holdBack: aKey objectId: objectId ].
 	oldValue := self newIterator at: aKey add: objectId.
 
 	transaction addJournalEntry: (SoilAddKeyEntry new
@@ -109,15 +112,6 @@ SoilDerivedIndex >> assertFreeKey: aKey of: anObject [
 			value: (anObject perform: selector);
 			key: aKey;
 			signal ]
-]
-
-{ #category : #private }
-SoilDerivedIndex >> assertNotDeferred: aKey [
-	"a deferred key has no bytes and an entry of it is not in the index: whoever gets here with one has
-	not gone through the collection, which holds it back until the transaction commits"
-	(aKey isKindOf: SoilDeferredKey) ifTrue: [
-		SoilUnsupportedError signal: 'derived index on #' , selector asString , ': ' , aKey printString
-			, ' is a deferred key, the entry is written when the transaction commits' ]
 ]
 
 { #category : #accessing }
@@ -197,6 +191,13 @@ SoilDerivedIndex >> createIndex [
 	layout := SoilDerivedKeyLayout keySize: 16 unique: false primaryKeySize: 8
 ]
 
+{ #category : #committing }
+SoilDerivedIndex >> dropHeldBack [
+	"the transaction goes on or is aborted: what was held back is not wanted any more"
+	heldBack := nil.
+	heldSequence := nil
+]
+
 { #category : #accessing }
 SoilDerivedIndex >> encodedKeyForValue: aValue primaryKey: aByteArray [
 	"the key of the entry for the value aValue as bytes, a ByteArray of the whole key size. An object id in the
@@ -238,13 +239,30 @@ SoilDerivedIndex >> initialize [
 	id := SoilIndexedDictionary newIndexId
 ]
 
+{ #category : #private }
+SoilDerivedIndex >> holdBack: aDeferredKey objectId: anObjectId [
+	"keeps the entry of a key with the id of an object that is new in the transaction. The id has no index yet, so the
+	key has no bytes and the entry is neither in the index nor in the journal before the transaction builds its journal,
+	see #resolveHeldBack. The transaction knows this index until then, see SoilTransaction>>#addIndexUpdate:.
+	The entries are kept by the key itself, a deferred key has a hash that stays when the id is set, and a number
+	for the order they were held back in"
+	heldBack ifNil: [
+		heldBack := Dictionary new.
+		heldSequence := 0.
+		transaction addIndexUpdate: self ].
+	heldBack at: aDeferredKey put: (heldSequence := heldSequence + 1) -> anObjectId.
+	^ anObjectId
+]
+
 { #category : #testing }
 SoilDerivedIndex >> holdsKey: aKey objectId: anObjectId [
 	"whether the entry under aKey points to the object with anObjectId, the one
 	a removal would take out"
 	| value |
-	self assertNotDeferred: aKey.
 	anObjectId ifNil: [ ^ false ].
+	heldBack ifNotNil: [
+		heldBack at: aKey ifPresent: [ :each | ^ each value = anObjectId ] ].
+	(aKey isKindOf: SoilDeferredKey) ifTrue: [ ^ false ].
 	value := self newIterator at: aKey ifAbsent: [ ^ false ].
 	^ value asSoilObjectId = anObjectId
 ]
@@ -260,7 +278,9 @@ SoilDerivedIndex >> holdsUninitializedId: aValue [
 
 { #category : #testing }
 SoilDerivedIndex >> includesKey: aKey [
-	self assertNotDeferred: aKey.
+	heldBack ifNotNil: [
+		heldBack at: aKey ifPresent: [ :each | ^ true ] ].
+	(aKey isKindOf: SoilDeferredKey) ifTrue: [ ^ false ].
 	^ (self newIterator at: aKey ifAbsent: [ nil ]) notNil
 ]
 
@@ -436,9 +456,15 @@ SoilDerivedIndex >> queryStartingWith: someBytes [
 { #category : #removing }
 SoilDerivedIndex >> removeKey: aKey [
 	"takes the entry under aKey out of the index, as SoilIndexedDictionary>>removeKey:ifAbsent: does,
-	with the journal entry for the commit"
+	with the journal entry for the commit. An entry that is held back is taken back, it was never in the index"
 	| oldValue |
-	self assertNotDeferred: aKey.
+	heldBack ifNotNil: [
+		heldBack at: aKey ifPresent: [ :each |
+			heldBack removeKey: aKey.
+			^ each value ] ].
+	(aKey isKindOf: SoilDeferredKey) ifTrue: [
+		^ SoilUnsupportedError signal: 'derived index on #' , selector asString , ': ' , aKey printString
+			, ' is a deferred key that is not held back, it is not an entry of the transaction' ].
 	oldValue := self newIterator removeKey: aKey.
 	transaction addJournalEntry: (SoilRemoveKeyEntry new
 			segment: [ self segment ];
@@ -446,6 +472,17 @@ SoilDerivedIndex >> removeKey: aKey [
 			key: (self index indexKey: aKey);
 			oldValue: oldValue asSoilObjectId).
 	^ oldValue
+]
+
+{ #category : #committing }
+SoilDerivedIndex >> resolveHeldBack [
+	"the entries that were held back, in the order they were held back, each as an association of the bytes of its key
+	to the object id it is for, once the ids of the new objects are set. All keys are made before the answer: an id
+	that is not set, the object was not committed, fails with a SoilUnsupportedError"
+	| ordered |
+	heldBack ifNil: [ ^ #() ].
+	ordered := heldBack associations asSortedCollection: [ :a :b | a value key <= b value key ].
+	^ ordered asArray collect: [ :each | each key resolve -> each value value ]
 ]
 
 { #category : #private }
@@ -523,4 +560,12 @@ SoilDerivedIndex >> valueIn: anObject forKey: aKey [
 { #category : #accessing }
 SoilDerivedIndex >> values [
 	^ self newIterator values
+]
+
+{ #category : #committing }
+SoilDerivedIndex >> writeHeldBack: someEntries [
+	"someEntries is what #resolveHeldBack answered: writes them as entries that were not held back are, to the
+	index and the journal"
+	someEntries do: [ :each | self addKey: each key objectId: each value value ].
+	self dropHeldBack
 ]
