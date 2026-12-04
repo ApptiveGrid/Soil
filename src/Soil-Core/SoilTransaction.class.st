@@ -16,9 +16,7 @@ Class {
 		'commitStrategy',
 		'changedBehaviorDescriptions',
 		'needsCheckpoint',
-		'commitValidations',
-		'flushedKeys',
-		'consumed'
+		'commitValidations'
 	],
 	#category : #'Soil-Core-Model'
 }
@@ -83,7 +81,6 @@ SoilTransaction >> addCommitValidation: aValidation [
 	nothing is written and the locks are released. It is not part of the journal, it has no type code
 	and is gone with the transaction. Added again, an equal one is ignored. A transaction that has
 	nothing to commit does not run it"
-	self assertUsable.
 	(commitValidations includes: aValidation) ifFalse: [ commitValidations add: aValidation ]
 ]
 
@@ -99,14 +96,6 @@ SoilTransaction >> addObjectToBeCommited: anObject [
 		at: anObject theNonSoilProxy
 		ifAbsent: [ SoilNotAClusterRoot signal: 'cannot mark dirty a non-existing root' ].
 	commitStrategy addRecord: record 
-]
-
-{ #category : #private }
-SoilTransaction >> assertUsable [
-	"a transaction whose commit failed after it had written the entries it held back is consumed: it is not rolled
-	back and not repeated, every use but #abort signals a SoilTransactionConsumed"
-	consumed == true ifTrue: [
-		SoilTransactionConsumed signal: 'this transaction failed to commit after its index entries were written, abort it and start a new one' ]
 ]
 
 { #category : #accessing }
@@ -180,8 +169,6 @@ SoilTransaction >> atObjectId: anObjectId putObject: anObject asVersion: aVersio
 { #category : #aborting }
 SoilTransaction >> basicAbort [
 	self dropHeldBackEntries.
-	flushedKeys := false.
-	consumed := false.
 	commitStrategy reset.
 	behaviorDescriptions := nil.
 	idMap := nil.
@@ -192,6 +179,7 @@ SoilTransaction >> basicAbort [
 SoilTransaction >> basicCommit [
 	"serialize objects and collect all to be written records. This can be done without 
 	resources that need locking. This reduces time needed for locking"
+	| holdsBack |
 	commitStrategy prepareCommit.
 	"if there are no records to commit we can just return and don't allocate any
 	resources"
@@ -199,9 +187,13 @@ SoilTransaction >> basicCommit [
 		soil notificationHandler transactionCommitted: self.
 		self updateBehaviorHistoryCachesAfterCommit.
 		^ self ].
+	"a commit that fails with entries held back is aborted: the entries that were held back are written to the
+	index pages and the journal by then and nothing takes them back, so the transaction cannot be repeated or used on.
+	The locks are released by then, see below"
+	holdsBack := self heldBackIndexes notEmpty.
 	"only one transactions is allowed at a time. We use the critical block of the database
 	to avoid parallel committing"
-	soil critical: [ 
+	[ soil critical: [ 
 	"a closed gate takes no commit from another process. The test is made in here,
 	because closing the gate waits for this critical section: a commit that gets in is
 	done before the gate is closed, one that comes later is refused"
@@ -209,7 +201,7 @@ SoilTransaction >> basicCommit [
 	"enter lock phase. Acquire lock on global databaseVersion which centrally locks
 	the database for commiting until this checkpoint is done. The ensure block is needed
 	to be sure to release all locks at the end."
-		[ [ 
+		[ 
 		"lock global database version and create a version for new modification"
 		writeVersion := self buildWriteVersion.
 		"lock all records in the segment and check indexes for out of date versions"
@@ -227,11 +219,8 @@ SoilTransaction >> basicCommit [
 		soil journal writeTransactionJournal: journal.
 		journal commitIn: soil.
 		soil journal addTransactionJournal: journal ]
-			ifCurtailed: [
-				"the entries that were held back are in the index pages and the journal of the transaction
-				by now and it does not take them back: it cannot be used any more, see SoilTransactionConsumed"
-				flushedKeys == true ifTrue: [ consumed := true ] ] ]
-				ensure: [self releaseLocks ] ].
+				ensure: [self releaseLocks ] ] ]
+		ifCurtailed: [ holdsBack ifTrue: [ self abort ] ].
 	soil notificationHandler transactionCommitted: self.
 	"any new behavior versions committed above are now durable - extend
 	SoilBehaviorRegistrys cached version histories to match"
@@ -393,13 +382,11 @@ SoilTransaction >> buildWriteVersion [
 
 { #category : #accessing }
 SoilTransaction >> commit [
-	self assertUsable.
 	self transactionManager commitTransaction: self 
 ]
 
 { #category : #actions }
 SoilTransaction >> commitAndContinue [
-	self assertUsable.
 	self transactionManager commitAndContinueTransaction: self 
 ]
 
@@ -415,7 +402,6 @@ SoilTransaction >> continue [
 	indexes used to keep its journal and its read version: the next commit wrote its key
 	entries a second time, and found its own commit among the transactions since it read"
 	writeVersion ifNil: [ ^ self ].
-	flushedKeys := false.
 	self dropHeldBackEntries.
 	commitStrategy records do: [ :record | | persistentRecord |
 		persistentRecord := record asPersistentClusterVersion.
@@ -536,7 +522,6 @@ SoilTransaction >> flushDeferredKeys [
 	indexes := self heldBackIndexes.
 	indexes ifEmpty: [ ^ self ].
 	entries := indexes collect: [ :each | each resolveHeldBack ].
-	flushedKeys := true.
 	indexes with: entries do: [ :each :someEntries | each writeHeldBack: someEntries ].
 	indexUpdatesToCommit removeAll: indexes
 ]
@@ -609,13 +594,6 @@ SoilTransaction >> isAutoMigrating [
 ]
 
 { #category : #testing }
-SoilTransaction >> isConsumed [
-	"whether the commit failed after it had written the entries it held back for the ids of new objects, see
-	SoilTransactionConsumed"
-	^ consumed == true
-]
-
-{ #category : #testing }
 SoilTransaction >> isPersistent: anObject [
 	^ self isRoot: anObject
 ]
@@ -641,7 +619,6 @@ SoilTransaction >> isWritable [
 
 { #category : #accessing }
 SoilTransaction >> journal [ 
-	self assertUsable.
 	^ journal ifNil: [ 
 		journal := self newJournal ]
 ]
@@ -804,7 +781,6 @@ SoilTransaction >> normalizeJournal [
 
 { #category : #accessing }
 SoilTransaction >> objectAt: anObjectId ifAbsent: aBlock [
-	self assertUsable.
 	idMap ifNil: [ 
 		SoilTransactionAlreadyAborted signal: 'this transaction has already been aborted' ].
 
@@ -839,7 +815,6 @@ SoilTransaction >> objectRepository [
 
 { #category : #api }
 SoilTransaction >> objectWithId: objectId [
-	self assertUsable.
 	idMap ifNil: [
 		SoilTransactionAlreadyAborted signal: 'this transaction has already been aborted' ].
 
@@ -898,7 +873,6 @@ SoilTransaction >> readRecordWithId: objectId [
 
 { #category : #accessing }
 SoilTransaction >> readVersion [
-	self assertUsable.
 	^ readVersion
 ]
 

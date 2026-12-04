@@ -86,6 +86,12 @@ SoilIndexedCollectionLateKeyTest >> indexEntriesOf: aTransaction [
 ]
 
 { #category : #helpers }
+SoilIndexedCollectionLateKeyTest >> isRegistered: aTransaction [
+	"whether the transaction manager still knows the transaction, which holds back the versions it reads"
+	^ (soil transactionManager instVarNamed: 'transactions') includes: aTransaction
+]
+
+{ #category : #helpers }
 SoilIndexedCollectionLateKeyTest >> itemIn: aTransaction id: anId [
 	^ aTransaction root values detect: [ :each | each id = anId ]
 ]
@@ -161,31 +167,35 @@ SoilIndexedCollectionLateKeyTest >> testACommitAndContinueThenUpdateTheHolderToA
 ]
 
 { #category : #tests }
-SoilIndexedCollectionLateKeyTest >> testACommitThatFailsAfterTheEntriesWereWrittenConsumesTheTransaction [
-	| failed tx collection holder target |
-	failed := self failedCommitAfterTheEntriesWereWritten.
-	tx := failed first.
-	collection := failed second.
-	holder := failed third.
-	target := failed fourth.
-	self assert: tx isConsumed.
-	self should: [ collection add: (SoilReferencingItem id: 'x') ] raise: SoilTransactionConsumed.
-	self should: [ collection remove: holder ] raise: SoilTransactionConsumed.
-	holder targets: #().
-	self should: [ collection update: holder ] raise: SoilTransactionConsumed.
-	self should: [ tx commit ] raise: SoilTransactionConsumed.
-	self should: [ tx commitAndContinue ] raise: SoilTransactionConsumed.
-	self should: [ tx root ] raise: SoilTransactionConsumed.
-	self should: [ collection values ] raise: SoilTransactionConsumed.
-	self should: [ (collection indexFor: #targetKeys) newIterator size ] raise: SoilTransactionConsumed.
-	"the transaction can still be aborted, as every transaction can"
-	tx abort.
+SoilIndexedCollectionLateKeyTest >> testACommitThatFailsAfterTheEntriesWereWrittenAbortsTheTransaction [
+	| tx |
+	tx := self failedCommitAfterTheEntriesWereWritten first.
 	self assert: tx isAborted.
-	self deny: tx isConsumed
+	self should: [ tx root ] raise: SoilTransactionAlreadyAborted.
+	"it is not registered with the transaction manager any more"
+	self deny: (self isRegistered: tx)
 ]
 
 { #category : #tests }
-SoilIndexedCollectionLateKeyTest >> testACommitThatFailsBeforeTheEntriesWereWrittenLeavesTheTransactionUsable [
+SoilIndexedCollectionLateKeyTest >> testACommitThatFailsBeforeTheEntriesWereWrittenAbortsTheTransaction [
+	| a |
+	"an id that is never set fails before an entry is written, and the error reaches the caller. Entries were held
+	back, so the transaction is aborted all the same"
+	self committedCollection.
+	a := soil newTransaction.
+	self addItem: (SoilReferencingItem new id: 'h'; targets: #(); rawIds: { a newObjectId }; yourself) in: a.
+	self should: [ a commit ] raise: SoilUnsupportedError.
+	self assert: a isAborted.
+	self deny: (self isRegistered: a).
+	self should: [ a root ] raise: SoilTransactionAlreadyAborted.
+	"nothing of it is left for a fresh transaction"
+	a := soil newTransaction.
+	self assert: (self entriesOf: a) equals: 0.
+	self assert: a root values isEmpty
+]
+
+{ #category : #tests }
+SoilIndexedCollectionLateKeyTest >> testACommitThatFailsWithoutHeldBackEntriesLeavesTheTransactionUsable [
 	| a b collection |
 	"another transaction added an index, but there is no new target: no entry is held back"
 	self committedCollection.
@@ -197,17 +207,10 @@ SoilIndexedCollectionLateKeyTest >> testACommitThatFailsBeforeTheEntriesWereWrit
 	SoilReferencingItem current: a.
 	collection add: (SoilReferencingItem id: 'x').
 	self should: [ a commit ] raise: SoilObjectHasConcurrentChange.
-	self deny: a isConsumed.
+	self deny: a isAborted.
 	self assert: collection values size equals: 1.
 	self should: [ a commit ] raise: SoilObjectHasConcurrentChange.
-	a abort.
-	"an id that is never set fails before an entry is written, the transaction is as it was"
-	self committedCollection.
-	a := soil newTransaction.
-	self addItem: (SoilReferencingItem new id: 'h'; targets: #(); rawIds: { a newObjectId }; yourself) in: a.
-	self should: [ a commit ] raise: SoilUnsupportedError.
-	self deny: a isConsumed.
-	self should: [ a commit ] raise: SoilUnsupportedError
+	a abort
 ]
 
 { #category : #tests }
@@ -287,21 +290,6 @@ SoilIndexedCollectionLateKeyTest >> testAnIdOfAnObjectThatIsNotCommittedFailsThe
 	self committedCollection.
 	tx := soil newTransaction.
 	self addItem: (SoilReferencingItem new id: 'h'; targets: #(); rawIds: { tx newObjectId }; yourself) in: tx.
-	self should: [ tx commit ] raise: SoilUnsupportedError.
-	tx := soil newTransaction.
-	self assert: (self entriesOf: tx) equals: 0.
-	self assert: tx root values isEmpty
-]
-
-{ #category : #tests }
-SoilIndexedCollectionLateKeyTest >> testAnIdOfAnObjectThatIsNotCommittedFailsTheCommitAgainOnRetry [
-	"the first commit fails after the new ids were filled in; committing the same
-	transaction again fails the same way and writes nothing"
-	| tx |
-	self committedCollection.
-	tx := soil newTransaction.
-	self addItem: (SoilReferencingItem new id: 'h'; targets: #(); rawIds: { tx newObjectId }; yourself) in: tx.
-	self should: [ tx commit ] raise: SoilUnsupportedError.
 	self should: [ tx commit ] raise: SoilUnsupportedError.
 	tx := soil newTransaction.
 	self assert: (self entriesOf: tx) equals: 0.
@@ -587,9 +575,8 @@ SoilIndexedCollectionLateKeyTest >> testNewTargetGivesTheFinalKeyAfterTheCommit 
 
 { #category : #tests }
 SoilIndexedCollectionLateKeyTest >> testNothingOfAFailedCommitIsLeftForAFreshReader [
-	| failed tx version |
-	failed := self failedCommitAfterTheEntriesWereWritten.
-	failed first abort.
+	| tx version |
+	self failedCommitAfterTheEntriesWereWritten.
 	tx := soil newTransaction.
 	version := tx readVersion.
 	self assert: tx root values isEmpty.
