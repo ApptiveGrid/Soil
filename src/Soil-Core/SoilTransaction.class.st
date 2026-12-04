@@ -168,6 +168,7 @@ SoilTransaction >> atObjectId: anObjectId putObject: anObject asVersion: aVersio
 
 { #category : #aborting }
 SoilTransaction >> basicAbort [
+	self dropHeldBackEntries.
 	commitStrategy reset.
 	behaviorDescriptions := nil.
 	idMap := nil.
@@ -178,6 +179,7 @@ SoilTransaction >> basicAbort [
 SoilTransaction >> basicCommit [
 	"serialize objects and collect all to be written records. This can be done without 
 	resources that need locking. This reduces time needed for locking"
+	| holdsBack |
 	commitStrategy prepareCommit.
 	"if there are no records to commit we can just return and don't allocate any
 	resources"
@@ -185,9 +187,13 @@ SoilTransaction >> basicCommit [
 		soil notificationHandler transactionCommitted: self.
 		self updateBehaviorHistoryCachesAfterCommit.
 		^ self ].
+	"a commit that fails with entries held back is aborted: the entries that were held back are written to the
+	index pages and the journal by then and nothing takes them back, so the transaction cannot be repeated or used on.
+	The locks are released by then, see below"
+	holdsBack := self heldBackIndexes notEmpty.
 	"only one transactions is allowed at a time. We use the critical block of the database
 	to avoid parallel committing"
-	soil critical: [ 
+	[ soil critical: [ 
 	"a closed gate takes no commit from another process. The test is made in here,
 	because closing the gate waits for this critical section: a commit that gets in is
 	done before the gate is closed, one that comes later is refused"
@@ -213,7 +219,8 @@ SoilTransaction >> basicCommit [
 		soil journal writeTransactionJournal: journal.
 		journal commitIn: soil.
 		soil journal addTransactionJournal: journal ]
-				ensure: [self releaseLocks ] ].
+				ensure: [self releaseLocks ] ] ]
+		ifCurtailed: [ holdsBack ifTrue: [ self abort ] ].
 	soil notificationHandler transactionCommitted: self.
 	"any new behavior versions committed above are now durable - extend
 	SoilBehaviorRegistrys cached version histories to match"
@@ -332,6 +339,10 @@ SoilTransaction >> behaviorVersionsUpTo: aSOBehaviorDescription [
 { #category : #accessing }
 SoilTransaction >> buildJournal [
 	self journal index: writeVersion.
+	"the ids of the new objects are set, so the entries of the derived indexes that were held back for
+	one of them can be written. They go in before the journal is normalized and checked for conflicts,
+	as any entry of a key"
+	self flushDeferredKeys.
 	self normalizeJournal.
 	"add entries for updating the last index of each modified 
 	segment"
@@ -391,6 +402,7 @@ SoilTransaction >> continue [
 	indexes used to keep its journal and its read version: the next commit wrote its key
 	entries a second time, and found its own commit among the transactions since it read"
 	writeVersion ifNil: [ ^ self ].
+	self dropHeldBackEntries.
 	commitStrategy records do: [ :record | | persistentRecord |
 		persistentRecord := record asPersistentClusterVersion.
 		objectMap at: record object put: persistentRecord.
@@ -456,6 +468,15 @@ SoilTransaction >> detectIndexConflicts [
 									signal ] ] ] ] ]
 ]
 
+{ #category : #committing }
+SoilTransaction >> dropHeldBackEntries [
+	"the indexes that hold entries back do so no longer: the transaction goes on or is aborted"
+	| indexes |
+	indexes := self heldBackIndexes.
+	indexes do: [ :each | each dropHeldBack ].
+	indexUpdatesToCommit removeAll: indexes
+]
+
 { #category : #accessing }
 SoilTransaction >> errorOnWriteAttempts [ 
 	commitStrategy errorOnWriteAttempts 
@@ -491,6 +512,20 @@ SoilTransaction >> findRecords: aBlock [
 		records
 ]
 
+{ #category : #committing }
+SoilTransaction >> flushDeferredKeys [
+	"writes the entries the derived indexes held back for a key with the id of a new object, now that the ids are
+	set, to the index and the journal as an entry that was not held back is. All keys of all indexes are made before
+	one entry is written: an id that is not set, the object was not committed, fails the commit with a
+	SoilUnsupportedError and nothing is written"
+	| indexes entries |
+	indexes := self heldBackIndexes.
+	indexes ifEmpty: [ ^ self ].
+	entries := indexes collect: [ :each | each resolveHeldBack ].
+	indexes with: entries do: [ :each :someEntries | each writeHeldBack: someEntries ].
+	indexUpdatesToCommit removeAll: indexes
+]
+
 { #category : #testing }
 SoilTransaction >> hasChanges [
 	"before committing a transaction collects changes in the journal. While committing
@@ -504,6 +539,13 @@ SoilTransaction >> hasChanges [
 SoilTransaction >> hasJournalEntries [ 
 	
 	^ journal notNil and: [ journal size > 1 ]
+]
+
+{ #category : #private }
+SoilTransaction >> heldBackIndexes [
+	"the derived indexes that hold entries back, see SoilDerivedIndex>>#holdBack:objectId:. They are the ones that
+	told the transaction about themselves, see #addIndexUpdate:"
+	^ indexUpdatesToCommit select: [ :each | each isKindOf: SoilDerivedIndex ]
 ]
 
 { #category : #accessing }
