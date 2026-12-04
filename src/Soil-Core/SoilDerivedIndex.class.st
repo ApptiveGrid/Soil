@@ -88,6 +88,7 @@ SoilDerivedIndex >> addKey: aKey objectId: objectId [
 	"aKey is the key built with #keyFor:primaryKey:, it does not depend on the object id, so the
 	entry of a new object is found in this transaction already"
 	| oldValue |
+	self assertNotDeferred: aKey.
 	oldValue := self newIterator at: aKey add: objectId.
 
 	transaction addJournalEntry: (SoilAddKeyEntry new
@@ -108,6 +109,15 @@ SoilDerivedIndex >> assertFreeKey: aKey of: anObject [
 			value: (anObject perform: selector);
 			key: aKey;
 			signal ]
+]
+
+{ #category : #private }
+SoilDerivedIndex >> assertNotDeferred: aKey [
+	"a deferred key has no bytes and an entry of it is not in the index: whoever gets here with one has
+	not gone through the collection, which holds it back until the transaction commits"
+	(aKey isKindOf: SoilDeferredKey) ifTrue: [
+		SoilUnsupportedError signal: 'derived index on #' , selector asString , ': ' , aKey printString
+			, ' is a deferred key, the entry is written when the transaction commits' ]
 ]
 
 { #category : #accessing }
@@ -188,6 +198,16 @@ SoilDerivedIndex >> createIndex [
 ]
 
 { #category : #accessing }
+SoilDerivedIndex >> encodedKeyForValue: aValue primaryKey: aByteArray [
+	"the key of the entry for the value aValue as bytes, a ByteArray of the whole key size. An object id in the
+	value has to have its index, see #keyForValue:primaryKey: for one that has not"
+	^ [ layout keyFor: aValue primaryKey: aByteArray ]
+		on: SoilUnsupportedError
+		do: [ :error |
+			SoilUnsupportedError signal: 'derived index on #' , selector asString , ': ' , error messageText ]
+]
+
+{ #category : #accessing }
 SoilDerivedIndex >> id [
 	^ id
 ]
@@ -223,19 +243,31 @@ SoilDerivedIndex >> holdsKey: aKey objectId: anObjectId [
 	"whether the entry under aKey points to the object with anObjectId, the one
 	a removal would take out"
 	| value |
+	self assertNotDeferred: aKey.
 	anObjectId ifNil: [ ^ false ].
 	value := self newIterator at: aKey ifAbsent: [ ^ false ].
 	^ value asSoilObjectId = anObjectId
 ]
 
 { #category : #testing }
+SoilDerivedIndex >> holdsUninitializedId: aValue [
+	"whether the value of an attribute is the object id of an object that has no index yet, or a composite key
+	with one: the key of its entry has no bytes until the transaction commits"
+	^ (aValue isKindOf: SoilObjectId)
+		ifTrue: [ aValue isInitialized not ]
+		ifFalse: [ (aValue isKindOf: SoilCompositeKey) and: [ aValue hasUninitializedIds ] ]
+]
+
+{ #category : #testing }
 SoilDerivedIndex >> includesKey: aKey [
+	self assertNotDeferred: aKey.
 	^ (self newIterator at: aKey ifAbsent: [ nil ]) notNil
 ]
 
 { #category : #accessing }
 SoilDerivedIndex >> indexKey: aKey [
-	"the number the index orders aKey by"
+	"the number the index orders aKey by. A deferred key has none yet, it stands for itself until it is resolved"
+	(aKey isKindOf: SoilDeferredKey) ifTrue: [ ^ aKey ].
 	^ self index indexKey: aKey
 ]
 
@@ -286,11 +318,16 @@ SoilDerivedIndex >> keyFor: anObject primaryKey: aByteArray [
 { #category : #accessing }
 SoilDerivedIndex >> keyForValue: aValue primaryKey: aByteArray [
 	"the key of the entry of the element with primary key aByteArray for the value aValue, a
-	ByteArray of the whole key size"
-	^ [ layout keyFor: aValue primaryKey: aByteArray ]
-		on: SoilUnsupportedError
-		do: [ :error |
-			SoilUnsupportedError signal: 'derived index on #' , selector asString , ': ' , error messageText ]
+	ByteArray of the whole key size. For a value that holds the object id of an object that is new in
+	the transaction it is a SoilDeferredKey, as the id has no index yet"
+	^ (self holdsUninitializedId: aValue)
+		ifTrue: [
+			"the key of a unique index is the attribute alone, as the layout makes it"
+			SoilDeferredKey
+				index: self
+				attribute: aValue
+				primaryKey: (self isUnique ifTrue: [ nil ] ifFalse: [ aByteArray ]) ]
+		ifFalse: [ self encodedKeyForValue: aValue primaryKey: aByteArray ]
 ]
 
 { #category : #accessing }
@@ -401,6 +438,7 @@ SoilDerivedIndex >> removeKey: aKey [
 	"takes the entry under aKey out of the index, as SoilIndexedDictionary>>removeKey:ifAbsent: does,
 	with the journal entry for the commit"
 	| oldValue |
+	self assertNotDeferred: aKey.
 	oldValue := self newIterator removeKey: aKey.
 	transaction addJournalEntry: (SoilRemoveKeyEntry new
 			segment: [ self segment ];

@@ -16,7 +16,8 @@ Class {
 		'commitStrategy',
 		'changedBehaviorDescriptions',
 		'needsCheckpoint',
-		'commitValidations'
+		'commitValidations',
+		'deferredKeys'
 	],
 	#category : #'Soil-Core-Model'
 }
@@ -168,6 +169,7 @@ SoilTransaction >> atObjectId: anObjectId putObject: anObject asVersion: aVersio
 
 { #category : #aborting }
 SoilTransaction >> basicAbort [
+	deferredKeys := nil.
 	commitStrategy reset.
 	behaviorDescriptions := nil.
 	idMap := nil.
@@ -332,6 +334,10 @@ SoilTransaction >> behaviorVersionsUpTo: aSOBehaviorDescription [
 { #category : #accessing }
 SoilTransaction >> buildJournal [
 	self journal index: writeVersion.
+	"the ids of the new objects are set, so the entries of the derived indexes that were held back for
+	one of them can be written. They go in before the journal is normalized and checked for conflicts,
+	as any entry of a key"
+	self flushDeferredKeys.
 	self normalizeJournal.
 	"add entries for updating the last index of each modified 
 	segment"
@@ -367,6 +373,17 @@ SoilTransaction >> buildWriteVersion [
 	"Now the version is locked. We can read it again to have the real version and
 	increment"
 	^ soil control databaseVersion + 1 
+]
+
+{ #category : #adding }
+SoilTransaction >> cancelDeferredKey: aDeferredKey [
+	"the entry that was held back for aDeferredKey is not wanted any more: it was never written, so it is
+	only taken out of the held back ones. Answers whether it was there"
+	| entry |
+	deferredKeys ifNil: [ ^ false ].
+	entry := deferredKeys detect: [ :each | each key = aDeferredKey ] ifNone: [ ^ false ].
+	deferredKeys remove: entry.
+	^ true
 ]
 
 { #category : #accessing }
@@ -412,6 +429,23 @@ SoilTransaction >> continue [
 { #category : #accessing }
 SoilTransaction >> database [
 	^ soil
+]
+
+{ #category : #adding }
+SoilTransaction >> deferKey: aDeferredKey objectId: anObjectId [
+	"holds back the entry of a derived index for aDeferredKey, whose attribute holds the id of an object that is new
+	in this transaction and has no index yet. It is written when the journal is built, see #flushDeferredKeys"
+	(deferredKeys ifNil: [ deferredKeys := OrderedCollection new ]) add: aDeferredKey -> anObjectId
+]
+
+{ #category : #accessing }
+SoilTransaction >> deferredObjectIdFor: aDeferredKey [
+	"the object id the entry that is held back for aDeferredKey is for, nil if there is none"
+	deferredKeys ifNil: [ ^ nil ].
+	^ deferredKeys
+		detect: [ :each | each key = aDeferredKey ]
+		ifFound: [ :each | each value ]
+		ifNone: [ nil ]
 ]
 
 { #category : #committing }
@@ -489,6 +523,21 @@ SoilTransaction >> findRecords: aBlock [
 		find: aBlock 
 		in: self;
 		records
+]
+
+{ #category : #committing }
+SoilTransaction >> flushDeferredKeys [
+	"writes the entries that were held back for a key with the id of a new object, now that the ids are set, in the
+	order they were held back, to the index and the journal as an entry that was not held back is. All keys are
+	made before one entry is written: an id that is not set, the object was not committed, fails the commit with a
+	SoilUnsupportedError and nothing is written"
+	| entries keys |
+	deferredKeys ifNil: [ ^ self ].
+	entries := deferredKeys.
+	keys := entries collect: [ :each | each key resolve ].
+	entries with: keys do: [ :each :bytes |
+		each key index addKey: bytes objectId: each value ].
+	deferredKeys := nil
 ]
 
 { #category : #testing }

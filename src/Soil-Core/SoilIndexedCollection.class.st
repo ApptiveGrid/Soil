@@ -61,7 +61,7 @@ SoilIndexedCollection >> add: anObject [
 	keys := derivedIndexes collect: [ :each | each keysFor: anObject primaryKey: primaryKey ].
 	self assertPrimaryFree: value.
 	derivedIndexes with: keys do: [ :each :eachKeys |
-		each isUnique ifTrue: [ eachKeys do: [ :key | each assertFreeKey: key of: anObject ] ] ].
+		each isUnique ifTrue: [ eachKeys do: [ :key | self assertFreeKey: key of: anObject in: each ] ] ].
 	objectId := index at: value put: anObject.
 	self rememberAddedKey: (self primaryIndexKeyOf: value) objectId: objectId in: index.
 	derivedIndexes with: keys do: [ :each :eachKeys |
@@ -126,8 +126,11 @@ SoilIndexedCollection >> addIndexInBackground: anIndex [
 { #category : #private }
 SoilIndexedCollection >> addKey: aKey objectId: anObjectId to: anIndex [
 	"writes the entry to a derived index and remembers its key, see #writtenKeys. This is the only place
-	the collection adds a key to a derived index"
-	anIndex addKey: aKey objectId: anObjectId.
+	the collection adds a key to a derived index. The entry of a deferred key, one with the id of an object that is
+	new in the transaction, is held back by the transaction until the id is set, see SoilDeferredKey"
+	(aKey isKindOf: SoilDeferredKey)
+		ifTrue: [ transaction deferKey: aKey objectId: anObjectId ]
+		ifFalse: [ anIndex addKey: aKey objectId: anObjectId ].
 	self rememberAddedKey: (anIndex indexKey: aKey) objectId: anObjectId in: anIndex
 ]
 
@@ -139,6 +142,19 @@ SoilIndexedCollection >> assertCanAdd: anIndex [
 	anIndex selector == indexSelector ifTrue: [ ^ SoilUnsupportedError signal: 'the primary key is #' , indexSelector asString , ', an index on it is not needed' ].
 	(self indexFor: anIndex selector) ifNotNil: [
 		^ SoilUnsupportedError signal: 'the collection has an index on #' , anIndex selector asString , ' already' ]
+]
+
+{ #category : #private }
+SoilIndexedCollection >> assertFreeKey: aKey of: anObject in: anIndex [
+	"only for a unique index: the value of anObject must not be held by another element. The entries that
+	are held back for a deferred key count"
+	(aKey isKindOf: SoilDeferredKey) ifFalse: [ ^ anIndex assertFreeKey: aKey of: anObject ].
+	(transaction deferredObjectIdFor: aKey) ifNil: [ ^ self ].
+	SoilKeyAlreadyPresent new
+		indexSelector: anIndex selector;
+		value: (anObject perform: anIndex selector);
+		key: aKey;
+		signal
 ]
 
 { #category : #private }
@@ -203,7 +219,7 @@ SoilIndexedCollection >> buildNextPortionOf: anIndex size: anInteger [
 		objectId := self objectIdOf: element.
 		objectId isInitialized ifTrue: [ elementIds add: objectId ].
 		(derived keysFor: element primaryKey: bytes) do: [ :key |
-			(derived includesKey: key) ifFalse: [ self addKey: key objectId: objectId to: derived ] ].
+			(self includesKey: key in: derived) ifFalse: [ self addKey: key objectId: objectId to: derived ] ].
 		last := bytes.
 		count := count + 1 ].
 	iterator atEnd
@@ -212,6 +228,14 @@ SoilIndexedCollection >> buildNextPortionOf: anIndex size: anInteger [
 	transaction markDirty: derived.
 	transaction addCommitValidation: (SoilIndexPortionCheck indexId: index id elementIds: elementIds).
 	^ derived isBuilding
+]
+
+{ #category : #private }
+SoilIndexedCollection >> bytesOf: aKey size: anInteger [
+	"the key as bytes for the error of a key that is not there: a deferred key has none"
+	^ (aKey isKindOf: SoilDeferredKey)
+		ifTrue: [ ByteArray new: anInteger ]
+		ifFalse: [ aKey asByteArrayOfSize: anInteger ]
 ]
 
 { #category : #accessing }
@@ -395,7 +419,7 @@ SoilIndexedCollection >> remove: anObject [
 	derivedIndexes with: keys do: [ :each :eachKeys |
 		eachKeys do: [ :key |
 			"an index that is building does not hold the entry yet, see #removeKey:objectId:from:"
-			((each holdsKey: key objectId: objectId) or: [ each isBuilding ]) ifFalse: [
+			((self holdsKey: key objectId: objectId in: each) or: [ each isBuilding ]) ifFalse: [
 				SoilKeyNotPresent new
 					indexSelector: each selector;
 					key: key;
@@ -463,10 +487,26 @@ SoilIndexedCollection >> entriesOf: anIndex elementIds: someIds [
 ]
 
 { #category : #private }
+SoilIndexedCollection >> holdsKey: aKey objectId: anObjectId in: anIndex [
+	"whether anIndex holds the element with anObjectId under aKey. The entry of a deferred key is held back
+	by the transaction, it is the one it holds for that object"
+	(aKey isKindOf: SoilDeferredKey) ifFalse: [ ^ anIndex holdsKey: aKey objectId: anObjectId ].
+	anObjectId ifNil: [ ^ false ].
+	^ (transaction deferredObjectIdFor: aKey) = anObjectId
+]
+
+{ #category : #private }
 SoilIndexedCollection >> holdsPrimaryKey: aKey objectId: anObjectId [
 	"whether the primary holds the element with anObjectId under aKey"
 	anObjectId ifNil: [ ^ false ].
 	^ ((index newIterator at: aKey ifAbsent: [ ^ false ]) asSoilObjectId) = anObjectId
+]
+
+{ #category : #private }
+SoilIndexedCollection >> includesKey: aKey in: anIndex [
+	"whether anIndex holds an entry under aKey, one that is held back for a deferred key included"
+	(aKey isKindOf: SoilDeferredKey) ifFalse: [ ^ anIndex includesKey: aKey ].
+	^ (transaction deferredObjectIdFor: aKey) notNil
 ]
 
 { #category : #private }
@@ -503,7 +543,14 @@ SoilIndexedCollection >> removeKey: aKey objectId: anObjectId from: anIndex [
 	"takes the entry out of a derived index and remembers it, see #writtenKeys. This is the only place the
 	collection removes a key from a derived index. An index that is building may not hold the entry yet, as the
 	build has not been there: nothing is taken out then, and the commit fails if the build puts the entry in
-	meanwhile, see #noteMissingKey:in:"
+	meanwhile, see #noteMissingKey:in:. The entry of a deferred key is taken back from the transaction, which
+	holds it back until the id of the new object is set: it was never in the index. One that is not held back
+	is an error, it could not be taken out of the index"
+	(aKey isKindOf: SoilDeferredKey) ifTrue: [
+		(transaction cancelDeferredKey: aKey) ifFalse: [
+			^ SoilUnsupportedError signal: 'derived index on #' , anIndex selector asString , ': ' , aKey printString
+				, ' is not held back, so it is not an entry of the transaction' ].
+		^ self rememberRemovedKey: aKey objectId: anObjectId in: anIndex ].
 	(anIndex isBuilding and: [ (anIndex holdsKey: aKey objectId: anObjectId) not ]) ifTrue: [
 		^ self noteMissingKey: aKey in: anIndex ].
 	anIndex removeKey: aKey.
@@ -578,10 +625,10 @@ SoilIndexedCollection >> update: anObject [
 					elementId: value;
 					signal ].
 			old do: [ :oldKey |
-				(each holdsKey: oldKey objectId: objectId) ifFalse: [
+				(self holdsKey: oldKey objectId: objectId in: each) ifFalse: [
 					SoilKeyNotPresent new
 						indexSelector: each selector;
-						key: (oldKey asByteArrayOfSize: each layout keySize);
+						key: (self bytesOf: oldKey size: each layout keySize);
 						elementId: value;
 						signal ] ] ] ].
 	"for each derived index the keys to take out, the keys to put in and the keys it holds the element under afterwards"
@@ -596,7 +643,7 @@ SoilIndexedCollection >> update: anObject [
 	newPrimaryKey = oldPrimaryKey ifFalse: [ self assertPrimaryFree: value ].
 	changes do: [ :each |
 		each first isUnique ifTrue: [
-			each third do: [ :key | each first assertFreeKey: key of: anObject ] ] ].
+			each third do: [ :key | self assertFreeKey: key of: anObject in: each first ] ] ].
 	newPrimaryKey = oldPrimaryKey ifFalse: [
 		index removeKey: oldPrimaryKey.
 		self rememberRemovedKey: oldPrimaryKey objectId: objectId in: index.
