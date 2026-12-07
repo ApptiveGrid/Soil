@@ -349,9 +349,12 @@ SoilSkipListTest >> testFlushingCachedPagesWaitsForThePages [
 	(store instVarNamed: #pagesMutex) critical: [
 		[ [ index flushCachedPages ] ensure: [ flushed signal ] ] fork.
 		self
-			assert: (flushed waitTimeoutMSecs: 300)
-			description: 'the cache was emptied while another process held the pages' ].
-	self deny: (flushed waitTimeoutMSecs: 5000) description: 'the cache was not emptied'.
+			assert: (flushed waitTimeoutMilliseconds: 300)
+			description:
+			'the cache was emptied while another process held the pages' ].
+	self
+		deny: (flushed waitTimeoutMilliseconds: 5000)
+		description: 'the cache was not emptied'.
 	self assert: store pages isEmpty
 ]
 
@@ -506,9 +509,12 @@ SoilSkipListTest >> testHeaderReadWaitsForTheStream [
 	(store instVarNamed: #streamSemaphore) critical: [
 		[ [ store headerPage ] ensure: [ read signal ] ] fork.
 		self
-			assert: (read waitTimeoutMSecs: 300)
-			description: 'the header was read while another process held the stream' ].
-	self deny: (read waitTimeoutMSecs: 5000) description: 'the header was not read'.
+			assert: (read waitTimeoutMilliseconds: 300)
+			description:
+			'the header was read while another process held the stream' ].
+	self
+		deny: (read waitTimeoutMilliseconds: 5000)
+		description: 'the header was not read'.
 	self assert: (store pages at: 1) isHeaderPage
 ]
 

@@ -583,48 +583,64 @@ SoilGraphExporterTest >> testAnImportHandsOutIdsUnderTheCommitSemaphore [
 	| tx exportTx bytes targetTx other importer imported committed |
 	tx := soil newTransaction.
 	tx root: SoilPersistentDictionary new.
-	tx root at: #exported put: (SoilTestGraphRoot new nested: 'imported'; yourself).
+	tx root at: #exported put: (SoilTestGraphRoot new
+			 nested: 'imported';
+			 yourself).
 	tx commit.
 	exportTx := soil newTransaction.
 	bytes := ByteArray streamContents: [ :stream |
-		(SoilGraphExporter new
-			transaction: exportTx;
-			addObject: (exportTx root at: #exported);
-			yourself)
-				stream: stream;
-				export ].
+		         (SoilGraphExporter new
+			          transaction: exportTx;
+			          addObject: (exportTx root at: #exported);
+			          yourself)
+			         stream: stream;
+			         export ].
 	exportTx abort.
 
 	targetSoil := Soil createOnPath: self targetPath.
 	tx := targetSoil newTransaction.
 	tx root: SoilPersistentDictionary new.
 	"the target knows the class already, so only the data segment is contested"
-	tx root at: #known put: (SoilTestGraphRoot new nested: 'known'; yourself).
+	tx root at: #known put: (SoilTestGraphRoot new
+			 nested: 'known';
+			 yourself).
 	tx commit.
 
 	targetTx := targetSoil newTransaction.
 	importer := SoilTestGatedGraphImporter new
-		transaction: targetTx;
-		stream: bytes readStream;
-		yourself.
+		            transaction: targetTx;
+		            stream: bytes readStream;
+		            yourself.
 	imported := Semaphore new.
 	committed := Semaphore new.
 	other := targetSoil newTransaction.
-	other root at: #meanwhile put: (SoilTestGraphRoot new nested: 'committed meanwhile'; yourself).
+	other root at: #meanwhile put: (SoilTestGraphRoot new
+			 nested: 'committed meanwhile';
+			 yourself).
 	[ [ importer import ] ensure: [ imported signal ] ] fork.
 	[
-		self deny: (importer arrived waitTimeoutMSecs: 5000) description: 'the import did not start'.
-		[ other commit. committed signal ] fork.
-		self
-			assert: (committed waitTimeoutMSecs: 300)
-			description: 'a commit handed out ids while an import was under way' ]
+	self
+		deny: (importer arrived waitTimeoutMilliseconds: 5000)
+		description: 'the import did not start'.
+	[
+	other commit.
+	committed signal ] fork.
+	self
+		assert: (committed waitTimeoutMilliseconds: 300)
+		description: 'a commit handed out ids while an import was under way' ]
 		ensure: [ importer proceed signal ].
-	self deny: (imported waitTimeoutMSecs: 5000) description: 'the import did not finish'.
-	self deny: (committed waitTimeoutMSecs: 5000) description: 'the commit did not finish'.
+	self
+		deny: (imported waitTimeoutMSecs: 5000)
+		description: 'the import did not finish'.
+	self
+		deny: (committed waitTimeoutMSecs: 5000)
+		description: 'the commit did not finish'.
 	targetTx commit.
 
 	tx := targetSoil newTransaction.
-	self assert: (tx root at: #meanwhile) yourself nested equals: 'committed meanwhile'.
+	self
+		assert: (tx root at: #meanwhile) yourself nested
+		equals: 'committed meanwhile'.
 	tx abort
 ]
 
