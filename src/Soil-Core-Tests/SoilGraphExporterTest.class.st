@@ -613,14 +613,14 @@ SoilGraphExporterTest >> testAnImportHandsOutIdsUnderTheCommitSemaphore [
 	other root at: #meanwhile put: (SoilTestGraphRoot new nested: 'committed meanwhile'; yourself).
 	[ [ importer import ] ensure: [ imported signal ] ] fork.
 	[
-		self deny: (importer arrived waitTimeoutMSecs: 5000) description: 'the import did not start'.
+		self assert: (self wait: importer arrived upTo: 5 seconds) description: 'the import did not start'.
 		[ other commit. committed signal ] fork.
 		self
-			assert: (committed waitTimeoutMSecs: 300)
+			deny: (self wait: committed upTo: 300 milliSeconds)
 			description: 'a commit handed out ids while an import was under way' ]
 		ensure: [ importer proceed signal ].
-	self deny: (imported waitTimeoutMSecs: 5000) description: 'the import did not finish'.
-	self deny: (committed waitTimeoutMSecs: 5000) description: 'the commit did not finish'.
+	self assert: (self wait: imported upTo: 5 seconds) description: 'the import did not finish'.
+	self assert: (self wait: committed upTo: 5 seconds) description: 'the commit did not finish'.
 	targetTx commit.
 
 	tx := targetSoil newTransaction.
@@ -1615,4 +1615,19 @@ SoilGraphExporterTest >> testReplacementsArePairedByNameNotByPosition [
 	self assert: (imported nested first) nested equals: 'target first'.
 	self assert: (imported nested second) nested equals: 'target second'.
 	targetTx commit
+]
+
+{ #category : #helpers }
+SoilGraphExporterTest >> wait: aSemaphore upTo: aDuration [
+	"Answers whether aSemaphore was signalled within aDuration. #waitTimeoutMilliseconds:
+	does not exist in Pharo 11, and #waitTimeoutMSecs: is deprecated from Pharo 12 on with
+	a rewriting deprecation, so calling it directly would rewrite the tests into code
+	Pharo 11 cannot run. Same as SoilActiveResident>>#wait:upTo:."
+
+	<ignoreNotImplementedSelectors: #( waitTimeoutMilliseconds: waitTimeoutMSecs: )>
+	| milliseconds |
+	milliseconds := aDuration asMilliSeconds.
+	(aSemaphore respondsTo: #waitTimeoutMilliseconds:) ifTrue: [ ^ (aSemaphore waitTimeoutMilliseconds: milliseconds) not ].
+	(aSemaphore respondsTo: #waitTimeoutMSecs:) ifTrue: [ ^ (aSemaphore waitTimeoutMSecs: milliseconds) not ].
+	self error: 'no known way to wait on a Semaphore with a timeout in this Pharo'
 ]

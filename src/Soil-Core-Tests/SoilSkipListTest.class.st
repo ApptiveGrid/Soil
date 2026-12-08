@@ -348,10 +348,8 @@ SoilSkipListTest >> testFlushingCachedPagesWaitsForThePages [
 	flushed := Semaphore new.
 	(store instVarNamed: #pagesMutex) critical: [
 		[ [ index flushCachedPages ] ensure: [ flushed signal ] ] fork.
-		self
-			assert: (flushed waitTimeoutMSecs: 300)
-			description: 'the cache was emptied while another process held the pages' ].
-	self deny: (flushed waitTimeoutMSecs: 5000) description: 'the cache was not emptied'.
+		self deny: (self wait: flushed upTo: 300 milliSeconds) description: 'the cache was emptied while another process held the pages' ].
+	self assert: (self wait: flushed upTo: 5 seconds) description: 'the cache was not emptied'.
 	self assert: store pages isEmpty
 ]
 
@@ -505,10 +503,8 @@ SoilSkipListTest >> testHeaderReadWaitsForTheStream [
 	read := Semaphore new.
 	(store instVarNamed: #streamSemaphore) critical: [
 		[ [ store headerPage ] ensure: [ read signal ] ] fork.
-		self
-			assert: (read waitTimeoutMSecs: 300)
-			description: 'the header was read while another process held the stream' ].
-	self deny: (read waitTimeoutMSecs: 5000) description: 'the header was not read'.
+		self deny: (self wait: read upTo: 300 milliSeconds) description: 'the header was read while another process held the stream' ].
+	self assert: (self wait: read upTo: 5 seconds) description: 'the header was not read'.
 	self assert: (store pages at: 1) isHeaderPage
 ]
 
@@ -826,4 +822,19 @@ SoilSkipListTest >> uniqueKeys [
 SoilSkipListTest >> uniqueKeys: anObject [
 
 	uniqueKeys := anObject
+]
+
+{ #category : #helpers }
+SoilSkipListTest >> wait: aSemaphore upTo: aDuration [
+	"Answers whether aSemaphore was signalled within aDuration. #waitTimeoutMilliseconds:
+	does not exist in Pharo 11, and #waitTimeoutMSecs: is deprecated from Pharo 12 on with
+	a rewriting deprecation, so calling it directly would rewrite the tests into code
+	Pharo 11 cannot run. Same as SoilActiveResident>>#wait:upTo:."
+
+	<ignoreNotImplementedSelectors: #( waitTimeoutMilliseconds: waitTimeoutMSecs: )>
+	| milliseconds |
+	milliseconds := aDuration asMilliSeconds.
+	(aSemaphore respondsTo: #waitTimeoutMilliseconds:) ifTrue: [ ^ (aSemaphore waitTimeoutMilliseconds: milliseconds) not ].
+	(aSemaphore respondsTo: #waitTimeoutMSecs:) ifTrue: [ ^ (aSemaphore waitTimeoutMSecs: milliseconds) not ].
+	self error: 'no known way to wait on a Semaphore with a timeout in this Pharo'
 ]
