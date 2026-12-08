@@ -23,7 +23,11 @@ Class {
 
 { #category : #aborting }
 SoilTransaction >> abort [
+	"a transaction that is aborted already has nothing to give up: the commit that
+	failed has aborted it, or a commit that went through has ended it. The caller that
+	aborts after an error, or in an ensure block, does not have to ask"
 	soil ifNil: [ ^ self  ].
+	self isAborted ifTrue: [ ^ self ].
 	self transactionManager abortTransaction: self
 ]
 

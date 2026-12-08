@@ -184,6 +184,21 @@ SoilFailedCommitTest >> testAFailedCommitLeavesTheLocksAndTheObjectIdsFreeForThe
 ]
 
 { #category : #tests }
+SoilFailedCommitTest >> testAnAbortAfterAFailedCommitDoesNothing [
+	| tx |
+	"a caller aborts after an error, as the context of a request does: the commit has done it already"
+	self commitPersistentRoot.
+	tx := soil newTransaction.
+	self newObjectIn: tx at: #x.
+	tx addCommitValidation: SoilFailOnceValidation new.
+	self should: [ tx commit ] raise: SoilIndexHasConcurrentChange.
+	tx abort.
+	self assert: tx isAborted.
+	self deny: self hasOpenTransactions.
+	self assert: soil control databaseVersion equals: 1
+]
+
+{ #category : #tests }
 SoilFailedCommitTest >> testAnIndexConflictAbortsTheTransactionAndWritesNothing [
 	| a b |
 	self commitIndexedRoot.

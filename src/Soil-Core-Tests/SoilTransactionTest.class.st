@@ -58,6 +58,27 @@ SoilTransactionTest >> testARecordThatCannotBeReadIsSaidAsSoils [
 ]
 
 { #category : #tests }
+SoilTransactionTest >> testAbortAfterACommitDoesNothing [
+	| tx |
+	tx := soil newTransaction.
+	tx root: Object new.
+	tx commit.
+	self assert: tx isAborted.
+	tx abort.
+	self assert: tx isAborted
+]
+
+{ #category : #tests }
+SoilTransactionTest >> testAbortTwiceDoesNothing [
+	| tx |
+	tx := soil newTransaction.
+	tx root: Object new.
+	tx abort.
+	tx abort.
+	self assert: tx isAborted
+]
+
+{ #category : #tests }
 SoilTransactionTest >> testAddSameObjectIdTwice [
 	| tx |
 	tx := SoilTransaction new.
