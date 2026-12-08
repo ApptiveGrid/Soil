@@ -10,6 +10,9 @@ error.
   'aa' before 'b', not by their length.
 - ByteArray: the same.
 - a non-negative Integer: big endian, right aligned, zeros to the left. They order numerically.
+- a SoilObjectId and a SoilCompositeKey of object ids and byte arrays: the bytes of the parts one after the other, left aligned
+  like a byte array. If a part is the id of an object that is new in the transaction, which has no index yet, the key has no
+  bytes: it is a SoilLateKey then, which gets its bytes when the ids are set.
 Everything else is an error with the value in the message: nil, a WideString, a negative number, a
 Float, a Date, a Boolean. A SoilUnsupportedError, whether the value is put into an index or only
 compared.
@@ -54,6 +57,8 @@ SoilKeyEncoding >> encode: aValue width: anInteger [
 				aValue printString , ' is ' , bytes size asString , ' bytes and does not fit in '
 				, anInteger asString , ' bytes' ].
 		^ bytes , (ByteArray new: anInteger - bytes size) ].
+	((aValue isKindOf: SoilObjectId) or: [ aValue isKindOf: SoilCompositeKey ]) ifTrue: [
+		^ self encodeIdsOf: aValue width: anInteger ].
 	(aValue isInteger and: [ aValue >= 0 ]) ifTrue: [
 		aValue highBit > (anInteger * 8) ifTrue: [
 			^ SoilUnsupportedError signal:
@@ -62,6 +67,28 @@ SoilKeyEncoding >> encode: aValue width: anInteger [
 	^ SoilUnsupportedError signal:
 		aValue printString , ' (' , aValue class name
 		, ') cannot be indexed, only byte strings, byte arrays and non-negative integers can'
+]
+
+{ #category : #encoding }
+SoilKeyEncoding >> encodeIdsOf: aValue width: anInteger [
+	"the bytes of an object id or of a composite key, left aligned, anInteger of them. A part that is the id of an
+	object without an index makes the answer a SoilLateKey of anInteger bytes, as there are no bytes yet"
+	| parts size |
+	parts := (aValue isKindOf: SoilObjectId)
+		ifTrue: [ { aValue } ]
+		ifFalse: [ aValue parts ].
+	size := parts inject: 0 into: [ :sum :each | sum + ((each isKindOf: SoilObjectId) ifTrue: [ 8 ] ifFalse: [ each size ]) ].
+	size > anInteger ifTrue: [
+		^ SoilUnsupportedError signal:
+			aValue printString , ' is ' , size asString , ' bytes and does not fit in '
+			, anInteger asString , ' bytes' ].
+	parts := parts , { ByteArray new: anInteger - size }.
+	^ (parts anySatisfy: [ :each | (each isKindOf: SoilObjectId) and: [ each isInitialized not ] ])
+		ifTrue: [ SoilLateKey parts: parts width: anInteger ]
+		ifFalse: [
+			ByteArray streamContents: [ :stream |
+				parts do: [ :each |
+					stream nextPutAll: ((each isKindOf: SoilObjectId) ifTrue: [ each asByteArray ] ifFalse: [ each ]) ] ] ]
 ]
 
 { #category : #testing }
@@ -90,5 +117,11 @@ SoilKeyEncoding >> naturalSizeOf: aValue [
 		ifFalse: [
 			(self isBytesLike: aValue)
 				ifTrue: [ aValue size ]
-				ifFalse: [ 1 ] ]
+				ifFalse: [
+					(aValue isKindOf: SoilObjectId)
+						ifTrue: [ 8 ]
+						ifFalse: [
+							(aValue isKindOf: SoilCompositeKey)
+								ifTrue: [ aValue parts inject: 0 into: [ :sum :each | sum + ((each isKindOf: SoilObjectId) ifTrue: [ 8 ] ifFalse: [ each size ]) ] ]
+								ifFalse: [ 1 ] ] ] ]
 ]
