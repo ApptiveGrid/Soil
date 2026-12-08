@@ -491,7 +491,7 @@ SoilGraphImporter >> replacementNamed: aName [
 SoilGraphImporter >> shapeOfTheLiveClassIn: cluster ifFalse: aBlock [
 	^ (cluster object matchesDescription:
 		   (SoilBehaviorDescription for: cluster object objectClass))
-		  ifFalse: aBlock
+		  ifFalse: [ aBlock value ]
 ]
 
 { #category : #importing }

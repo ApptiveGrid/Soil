@@ -325,13 +325,13 @@ SoilJournalFragmentFile >> transactionJournalAt: anInteger ifAbsent: aBlock [
 	[ stream atEnd ] whileFalse: [
 		entry := SoilJournalEntry readFrom: stream.
 		entry isTransactionEntry ifTrue: [
-			entry transactionId > anInteger ifTrue: [ ^ transactionJournal ifNil: aBlock ].
+			entry transactionId > anInteger ifTrue: [ ^ transactionJournal ifNil: [aBlock value] ].
 			entry transactionId = anInteger ifTrue: [
 				(transactionJournal ifNil: [
 					transactionJournal := SoilTransactionJournal new index: anInteger ])
 						addEntry: entry.
 				entry class == SoilCommitTransactionEntry ifTrue: [ ^ transactionJournal ] ] ] ].
-	^ transactionJournal ifNil: aBlock
+	^ transactionJournal ifNil: [ aBlock value ] 
 ]
 
 { #category : #journal }

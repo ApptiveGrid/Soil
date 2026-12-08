@@ -165,6 +165,30 @@ SoilIndexedCollection >> at: aValue ifAbsent: aBlock [
 	^ index at: aValue ifAbsent: aBlock
 ]
 
+{ #category : #private }
+SoilIndexedCollection >> buildEntriesOf: anIndex into: someEntries elementIds: someIds [
+	"the key -> object id of every element for anIndex, of every value of the element for a multi key
+	index. Reads all elements through the primary and writes nothing. An element that anIndex cannot take is an error. The object id is that of the
+	record of the transaction, the one a new element is given its index in at the commit"
+	| iterator seen |
+	seen := Set new.
+	iterator := self indexQuery iterator.
+	[ iterator atEnd ] whileFalse: [ | element keys objectId |
+		element := iterator next theNonSoilProxy.
+		keys := anIndex keysFor: element primaryKey: (self primaryKeyBytesOf: element).
+		objectId := self objectIdOf: element.
+		objectId isInitialized ifTrue: [ someIds add: objectId ].
+		keys do: [ :key |
+			(anIndex isUnique and: [ (seen includes: (anIndex indexKey: key)) ]) ifTrue: [
+				SoilKeyAlreadyPresent new
+					indexSelector: anIndex selector;
+					value: (element perform: anIndex selector);
+					key: key;
+					signal ].
+			seen add: (anIndex indexKey: key).
+			someEntries add: key -> objectId ] ]
+]
+
 { #category : #building }
 SoilIndexedCollection >> buildNextPortionOf: anIndex [
 	^ self buildNextPortionOf: anIndex size: self class defaultPortionSize
@@ -214,10 +238,47 @@ SoilIndexedCollection >> buildNextPortionOf: anIndex size: anInteger [
 	^ derived isBuilding
 ]
 
+{ #category : #private }
+SoilIndexedCollection >> committedCopyOf: anObjectId [
+	"a separate copy of the object as the transaction's read version holds it, made with a
+	materializer of its own. Not the object of the transaction: materializing the record
+	of the transaction would overwrite it"
+	^ (transaction recordWithId: anObjectId)
+		transaction: transaction;
+		materializeObjectUsing: transaction newMaterializer
+]
+
+{ #category : #private }
+SoilIndexedCollection >> committedKeysIn: anIndex of: aCopy [
+	"the keys anIndex held for the committed state of an element, aCopy of the object as it was
+	read, as index keys. The primary key they carry is the committed one. For the primary, which is not a
+	derived index, the key is the number it orders the committed value by"
+	anIndex == index ifTrue: [ ^ { self primaryIndexKeyOf: (aCopy perform: indexSelector) } ].
+	^ (anIndex
+		keysFor: aCopy
+		primaryKey: (self primaryKeyBytesOf: aCopy))
+		collect: [ :each | anIndex indexKey: each ]
+]
+
 { #category : #accessing }
 SoilIndexedCollection >> derivedIndexes [
 	"the derived indexes"
 	^ derivedIndexes
+]
+
+{ #category : #private }
+SoilIndexedCollection >> entriesOf: anIndex elementIds: someIds [
+	| entries |
+	entries := OrderedCollection new.
+	self buildEntriesOf: anIndex into: entries elementIds: someIds.
+	^ entries
+]
+
+{ #category : #private }
+SoilIndexedCollection >> holdsPrimaryKey: aKey objectId: anObjectId [
+	"whether the primary holds the element with anObjectId under aKey"
+	anObjectId ifNil: [ ^ false ].
+	^ ((index newIterator at: aKey ifAbsent: [ ^ false ]) asSoilObjectId) = anObjectId
 ]
 
 { #category : #accessing }
@@ -282,6 +343,35 @@ SoilIndexedCollection >> noteMissingKey: aKey in: anIndex [
 	fails its commit if the build puts the key in meanwhile, see SoilIndexKeyMissingCheck"
 	transaction ifNil: [ ^ self ].
 	transaction addCommitValidation: (SoilIndexKeyMissingCheck indexId: anIndex id key: (anIndex indexKey: aKey))
+]
+
+{ #category : #private }
+SoilIndexedCollection >> objectIdOf: anObject [
+	"the object id of anObject in the transaction, nil when it is not in the database"
+	^ anObject isSoilProxy
+		ifTrue: [ anObject objectId ]
+		ifFalse: [ transaction objectIndex at: anObject ifPresent: [ :record | record objectId ] ifAbsent: [ nil ] ]
+]
+
+{ #category : #private }
+SoilIndexedCollection >> oldKeysOf: anObject objectId: anObjectId [
+	"the keys every index holds the element under, as index keys, a collection for each index, the primary
+	first: the keys the written keys hold, else the keys from the committed version of the object. The
+	collection is empty where there is none, an element that is not in the database and has no entry. Where
+	the transaction wrote only some of the keys of an element, the written keys ask for the committed version
+	of the object, once for all indexes"
+	| copy keys |
+	keys := self writtenKeys.
+	^ ({ index } , derivedIndexes) collect: [ :each |
+		anObjectId
+			ifNil: [ #() ]
+			ifNotNil: [
+				keys keysAt: each id objectId: anObjectId resolving: [
+					anObjectId isInitialized
+						ifTrue: [
+							copy ifNil: [ copy := self committedCopyOf: anObjectId ].
+							self committedKeysIn: each of: copy ]
+						ifFalse: [ #() ] ] ] ]
 ]
 
 { #category : #private }
@@ -408,108 +498,6 @@ SoilIndexedCollection >> remove: anObject [
 	^ anObject
 ]
 
-{ #category : #private }
-SoilIndexedCollection >> buildEntriesOf: anIndex into: someEntries elementIds: someIds [
-	"the key -> object id of every element for anIndex, of every value of the element for a multi key
-	index. Reads all elements through the primary and writes nothing. An element that anIndex cannot take is an error. The object id is that of the
-	record of the transaction, the one a new element is given its index in at the commit"
-	| iterator seen |
-	seen := Set new.
-	iterator := self indexQuery iterator.
-	[ iterator atEnd ] whileFalse: [ | element keys objectId |
-		element := iterator next theNonSoilProxy.
-		keys := anIndex keysFor: element primaryKey: (self primaryKeyBytesOf: element).
-		objectId := self objectIdOf: element.
-		objectId isInitialized ifTrue: [ someIds add: objectId ].
-		keys do: [ :key |
-			(anIndex isUnique and: [ (seen includes: (anIndex indexKey: key)) ]) ifTrue: [
-				SoilKeyAlreadyPresent new
-					indexSelector: anIndex selector;
-					value: (element perform: anIndex selector);
-					key: key;
-					signal ].
-			seen add: (anIndex indexKey: key).
-			someEntries add: key -> objectId ] ]
-]
-
-{ #category : #private }
-SoilIndexedCollection >> committedKeysIn: anIndex of: aCopy [
-	"the keys anIndex held for the committed state of an element, aCopy of the object as it was
-	read, as index keys. The primary key they carry is the committed one. For the primary, which is not a
-	derived index, the key is the number it orders the committed value by"
-	anIndex == index ifTrue: [ ^ { self primaryIndexKeyOf: (aCopy perform: indexSelector) } ].
-	^ (anIndex
-		keysFor: aCopy
-		primaryKey: (self primaryKeyBytesOf: aCopy))
-		collect: [ :each | anIndex indexKey: each ]
-]
-
-{ #category : #private }
-SoilIndexedCollection >> committedCopyOf: anObjectId [
-	"a separate copy of the object as the transaction's read version holds it, made with a
-	materializer of its own. Not the object of the transaction: materializing the record
-	of the transaction would overwrite it"
-	^ (transaction recordWithId: anObjectId)
-		transaction: transaction;
-		materializeObjectUsing: transaction newMaterializer
-]
-
-{ #category : #private }
-SoilIndexedCollection >> entriesOf: anIndex elementIds: someIds [
-	| entries |
-	entries := OrderedCollection new.
-	self buildEntriesOf: anIndex into: entries elementIds: someIds.
-	^ entries
-]
-
-{ #category : #private }
-SoilIndexedCollection >> holdsPrimaryKey: aKey objectId: anObjectId [
-	"whether the primary holds the element with anObjectId under aKey"
-	anObjectId ifNil: [ ^ false ].
-	^ ((index newIterator at: aKey ifAbsent: [ ^ false ]) asSoilObjectId) = anObjectId
-]
-
-{ #category : #private }
-SoilIndexedCollection >> objectIdOf: anObject [
-	"the object id of anObject in the transaction, nil when it is not in the database"
-	^ anObject isSoilProxy
-		ifTrue: [ anObject objectId ]
-		ifFalse: [ transaction objectIndex at: anObject ifPresent: [ :record | record objectId ] ifAbsent: [ nil ] ]
-]
-
-{ #category : #private }
-SoilIndexedCollection >> oldKeysOf: anObject objectId: anObjectId [
-	"the keys every index holds the element under, as index keys, a collection for each index, the primary
-	first: the keys the written keys hold, else the keys from the committed version of the object. The
-	collection is empty where there is none, an element that is not in the database and has no entry. Where
-	the transaction wrote only some of the keys of an element, the written keys ask for the committed version
-	of the object, once for all indexes"
-	| copy keys |
-	keys := self writtenKeys.
-	^ ({ index } , derivedIndexes) collect: [ :each |
-		anObjectId
-			ifNil: [ #() ]
-			ifNotNil: [
-				keys keysAt: each id objectId: anObjectId resolving: [
-					anObjectId isInitialized
-						ifTrue: [
-							copy ifNil: [ copy := self committedCopyOf: anObjectId ].
-							self committedKeysIn: each of: copy ]
-						ifFalse: [ #() ] ] ] ]
-]
-
-{ #category : #private }
-SoilIndexedCollection >> removeKey: aKey objectId: anObjectId from: anIndex [
-	"takes the entry out of a derived index and remembers it, see #writtenKeys. This is the only place the
-	collection removes a key from a derived index. An index that is building may not hold the entry yet, as the
-	build has not been there: nothing is taken out then, and the commit fails if the build puts the entry in
-	meanwhile, see #noteMissingKey:in:"
-	(anIndex isBuilding and: [ (anIndex holdsKey: aKey objectId: anObjectId) not ]) ifTrue: [
-		^ self noteMissingKey: aKey in: anIndex ].
-	anIndex removeKey: aKey.
-	self rememberRemovedKey: (anIndex indexKey: aKey) objectId: anObjectId in: anIndex
-]
-
 { #category : #removing }
 SoilIndexedCollection >> removeIndex: anIndex [
 	"takes a derived index out of the collection. It is only unhooked: the file of the index stays as an
@@ -522,6 +510,18 @@ SoilIndexedCollection >> removeIndex: anIndex [
 	"by id, the indexes of a collection that was read are proxies"
 	derivedIndexes removeAllSuchThat: [ :each | each id = anIndex id ].
 	^ found
+]
+
+{ #category : #private }
+SoilIndexedCollection >> removeKey: aKey objectId: anObjectId from: anIndex [
+	"takes the entry out of a derived index and remembers it, see #writtenKeys. This is the only place the
+	collection removes a key from a derived index. An index that is building may not hold the entry yet, as the
+	build has not been there: nothing is taken out then, and the commit fails if the build puts the entry in
+	meanwhile, see #noteMissingKey:in:"
+	(anIndex isBuilding and: [ (anIndex holdsKey: aKey objectId: anObjectId) not ]) ifTrue: [
+		^ self noteMissingKey: aKey in: anIndex ].
+	anIndex removeKey: aKey.
+	self rememberRemovedKey: (anIndex indexKey: aKey) objectId: anObjectId in: anIndex
 ]
 
 { #category : #serializing }

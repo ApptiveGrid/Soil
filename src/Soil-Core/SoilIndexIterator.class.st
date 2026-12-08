@@ -35,8 +35,7 @@ SoilIndexIterator >> at: aKeyObject add: anObject [
 
 { #category : #accessing }
 SoilIndexIterator >> at: aKeyObject ifAbsent: aBlock [
-	^ self find: aKeyObject ifAbsent: [^ aBlock value].
-
+	^ self find: aKeyObject ifAbsent: aBlock
 ]
 
 { #category : #accessing }

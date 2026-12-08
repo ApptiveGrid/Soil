@@ -64,6 +64,11 @@ SoilDerivedIndex class >> selector: aSymbol keySize: anInteger [
 		yourself
 ]
 
+{ #category : #accessing }
+SoilDerivedIndex class >> soilTransientInstVars [
+	^ #( index segment transaction )
+]
+
 { #category : #'instance creation' }
 SoilDerivedIndex class >> uniqueSelector: aSymbol keySize: anInteger [
 	"an index in which every object has its own value, the attribute takes the whole key size"
@@ -71,11 +76,6 @@ SoilDerivedIndex class >> uniqueSelector: aSymbol keySize: anInteger [
 		beUnique;
 		keySize: anInteger;
 		yourself
-]
-
-{ #category : #accessing }
-SoilDerivedIndex class >> soilTransientInstVars [
-	^ #( index segment transaction )
 ]
 
 { #category : #visiting }
@@ -119,7 +119,7 @@ SoilDerivedIndex >> at: aValue ifAbsent: aBlock [
 		on: SoilUnsupportedError
 		do: [ :error |
 			SoilUnsupportedError signal: 'derived index on #' , selector asString , ': ' , error messageText ].
-	^ self newIterator at: key ifAbsent: [ ^ aBlock value ]
+	^ self newIterator at: key ifAbsent: aBlock
 ]
 
 { #category : #initialization }
@@ -187,6 +187,22 @@ SoilDerivedIndex >> createIndex [
 	layout := SoilDerivedKeyLayout keySize: 16 unique: false primaryKeySize: 8
 ]
 
+{ #category : #searching }
+SoilDerivedIndex >> find: aValue [
+	"all objects whose attribute is aValue, in the order of their primary keys"
+	^ (self queryFor: aValue) iterator upToEnd
+]
+
+{ #category : #testing }
+SoilDerivedIndex >> holdsKey: aKey objectId: anObjectId [
+	"whether the entry under aKey points to the object with anObjectId, the one
+	a removal would take out"
+	| value |
+	anObjectId ifNil: [ ^ false ].
+	value := self newIterator at: aKey ifAbsent: [ ^ false ].
+	^ value asSoilObjectId = anObjectId
+]
+
 { #category : #accessing }
 SoilDerivedIndex >> id [
 	^ id
@@ -202,6 +218,18 @@ SoilDerivedIndex >> id: aString [
 	id := aString
 ]
 
+{ #category : #testing }
+SoilDerivedIndex >> importedIndexHasUniqueKeys [
+	"the entries of an index of a collection are all different keys, the header of the index of an
+	import says so, see SoilGraphImporter>>#importIndexesOf:"
+	^ true
+]
+
+{ #category : #testing }
+SoilDerivedIndex >> includesKey: aKey [
+	^ (self newIterator at: aKey ifAbsent: [ nil ]) notNil
+]
+
 { #category : #accessing }
 SoilDerivedIndex >> index [
 	"connected on first use, not when materialized, see SoilIndexedDictionary>>index.
@@ -212,49 +240,16 @@ SoilDerivedIndex >> index [
 		index ]
 ]
 
-{ #category : #initialization }
-SoilDerivedIndex >> initialize [
-	super initialize.
-	id := SoilIndexedDictionary newIndexId
-]
-
-{ #category : #testing }
-SoilDerivedIndex >> holdsKey: aKey objectId: anObjectId [
-	"whether the entry under aKey points to the object with anObjectId, the one
-	a removal would take out"
-	| value |
-	anObjectId ifNil: [ ^ false ].
-	value := self newIterator at: aKey ifAbsent: [ ^ false ].
-	^ value asSoilObjectId = anObjectId
-]
-
-{ #category : #testing }
-SoilDerivedIndex >> includesKey: aKey [
-	^ (self newIterator at: aKey ifAbsent: [ nil ]) notNil
-]
-
 { #category : #accessing }
 SoilDerivedIndex >> indexKey: aKey [
 	"the number the index orders aKey by"
 	^ self index indexKey: aKey
 ]
 
-{ #category : #testing }
-SoilDerivedIndex >> importedIndexHasUniqueKeys [
-	"the entries of an index of a collection are all different keys, the header of the index of an
-	import says so, see SoilGraphImporter>>#importIndexesOf:"
-	^ true
-]
-
-{ #category : #testing }
-SoilDerivedIndex >> isPresentOnDisk [
-	^ self index isPresentOnDisk
-]
-
-{ #category : #searching }
-SoilDerivedIndex >> find: aValue [
-	"all objects whose attribute is aValue, in the order of their primary keys"
-	^ (self queryFor: aValue) iterator upToEnd
+{ #category : #initialization }
+SoilDerivedIndex >> initialize [
+	super initialize.
+	id := SoilIndexedDictionary newIndexId
 ]
 
 { #category : #testing }
@@ -269,6 +264,11 @@ SoilDerivedIndex >> isMultiKey [
 	"whether the selector answers a collection of values. Nil for an index that was written before
 	there were such, which is not"
 	^ multiKey == true
+]
+
+{ #category : #testing }
+SoilDerivedIndex >> isPresentOnDisk [
+	^ self index isPresentOnDisk
 ]
 
 { #category : #testing }
@@ -345,12 +345,6 @@ SoilDerivedIndex >> newIterator [
 		readVersion: transaction readVersion
 ]
 
-{ #category : #printing }
-SoilDerivedIndex >> printOn: aStream [
-	super printOn: aStream.
-	aStream << ' on #' << selector asString
-]
-
 { #category : #accessing }
 SoilDerivedIndex >> primaryKeySize: anInteger [
 	"the width of the primary key of the collection this index belongs to, which the layout
@@ -359,6 +353,12 @@ SoilDerivedIndex >> primaryKeySize: anInteger [
 		keySize: layout keySize
 		unique: layout isUnique
 		primaryKeySize: anInteger
+]
+
+{ #category : #printing }
+SoilDerivedIndex >> printOn: aStream [
+	super printOn: aStream.
+	aStream << ' on #' << selector asString
 ]
 
 { #category : #searching }
@@ -396,6 +396,15 @@ SoilDerivedIndex >> queryStartingWith: someBytes [
 	^ self query range: (self rangeSignalling: [ layout rangeStartingWith: someBytes ]); yourself
 ]
 
+{ #category : #private }
+SoilDerivedIndex >> rangeSignalling: aBlock [
+	"the range aBlock builds from the layout, an error it signals names this index"
+	^ aBlock
+		on: SoilUnsupportedError
+		do: [ :error |
+			SoilUnsupportedError signal: 'derived index on #' , selector asString , ': ' , error messageText ]
+]
+
 { #category : #removing }
 SoilDerivedIndex >> removeKey: aKey [
 	"takes the entry under aKey out of the index, as SoilIndexedDictionary>>removeKey:ifAbsent: does,
@@ -408,15 +417,6 @@ SoilDerivedIndex >> removeKey: aKey [
 			key: (self index indexKey: aKey);
 			oldValue: oldValue asSoilObjectId).
 	^ oldValue
-]
-
-{ #category : #private }
-SoilDerivedIndex >> rangeSignalling: aBlock [
-	"the range aBlock builds from the layout, an error it signals names this index"
-	^ aBlock
-		on: SoilUnsupportedError
-		do: [ :error |
-			SoilUnsupportedError signal: 'derived index on #' , selector asString , ': ' , error messageText ]
 ]
 
 { #category : #journal }

@@ -44,6 +44,12 @@ SoilIndexQueryIterator >> atEnd [
 	^ self lookAhead isNil
 ]
 
+{ #category : #accessing }
+SoilIndexQueryIterator >> attributeOf: anObject [
+	"the value of anObject the last hit came by, for an index with several values per element"
+	^ lastKey ifNotNil: [ :key | query index valueIn: anObject forKey: key ]
+]
+
 { #category : #private }
 SoilIndexQueryIterator >> backwardBound [
 	"where a backward read starts as key -> whether that key is left out, or nil for the end of the index.
@@ -57,12 +63,6 @@ SoilIndexQueryIterator >> backwardBound [
 	^ (bound isNil or: [ before <= bound key ])
 		ifTrue: [ before -> true ]
 		ifFalse: [ bound ]
-]
-
-{ #category : #accessing }
-SoilIndexQueryIterator >> attributeOf: anObject [
-	"the value of anObject the last hit came by, for an index with several values per element"
-	^ lastKey ifNotNil: [ :key | query index valueIn: anObject forKey: key ]
 ]
 
 { #category : #enumerating }

@@ -110,7 +110,7 @@ SoilTransactionManager >> gateDo: aBlock [
 	The process that holds the gate already may nest: it just runs aBlock."
 	self gateHolder == Processor activeProcess ifTrue: [ ^ aBlock value ].
 	self closeGate.
-	^ [ aBlock value ] ensure: [ self openGate ]
+	^ aBlock ensure: [ self openGate ]
 ]
 
 { #category : #gate }

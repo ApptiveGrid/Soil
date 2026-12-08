@@ -30,16 +30,16 @@ SoilFullScanIterator class >> on: aCollection attributes: anotherCollection [
 		yourself
 ]
 
+{ #category : #testing }
+SoilFullScanIterator >> atEnd [
+	^ index >= objects size
+]
+
 { #category : #accessing }
 SoilFullScanIterator >> attributeOf: anObject [
 	"the value of anObject the hit delivered last came by, nil before the first and for a list without values"
 	(attributes isNil or: [ index = 0 ]) ifTrue: [ ^ nil ].
 	^ attributes at: index
-]
-
-{ #category : #testing }
-SoilFullScanIterator >> atEnd [
-	^ index >= objects size
 ]
 
 { #category : #enumerating }

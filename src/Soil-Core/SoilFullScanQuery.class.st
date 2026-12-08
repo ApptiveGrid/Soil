@@ -66,6 +66,12 @@ SoilFullScanQuery >> hitBlock [
 ]
 
 { #category : #private }
+SoilFullScanQuery >> indexQuery [
+	"an index query over the whole primary"
+	^ collection indexQuery
+]
+
+{ #category : #private }
 SoilFullScanQuery >> isHit: anObject with: aValue after: aPosition [
 	"whether the hit of anObject by aValue comes after the position: by the property, then by the primary key"
 	| order |
@@ -138,12 +144,6 @@ SoilFullScanQuery >> orderOf: aHit before: anotherHit [
 	order = 0 ifFalse: [ ^ order < 0 ].
 	^ (collection primaryIndexKeyOf: (aHit key perform: indexSelector))
 		< (collection primaryIndexKeyOf: (anotherHit key perform: indexSelector))
-]
-
-{ #category : #private }
-SoilFullScanQuery >> indexQuery [
-	"an index query over the whole primary"
-	^ collection indexQuery
 ]
 
 { #category : #private }
