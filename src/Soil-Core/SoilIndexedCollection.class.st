@@ -524,6 +524,13 @@ SoilIndexedCollection >> removeIndex: anIndex [
 	^ found
 ]
 
+{ #category : #private }
+SoilIndexedCollection >> resetIndexCopies [
+	"a commit that continues the transaction has written the entries to the indexes: the derived indexes read them from there
+	again, see SoilDerivedIndex>>#resetCopy"
+	derivedIndexes do: [ :each | each resetCopy ]
+]
+
 { #category : #serializing }
 SoilIndexedCollection >> soilClusterRootIn: aTransaction [
 	transaction ifNotNil: [ ^ self ].

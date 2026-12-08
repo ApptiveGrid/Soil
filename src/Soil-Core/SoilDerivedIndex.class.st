@@ -419,6 +419,15 @@ SoilDerivedIndex >> rangeSignalling: aBlock [
 			SoilUnsupportedError signal: 'derived index on #' , selector asString , ': ' , error messageText ]
 ]
 
+{ #category : #private }
+SoilDerivedIndex >> resetCopy [
+	"drops the copy of the index this transaction reads its own writes from. A commit that continues the transaction has
+	written its entries to the index, and the copy holds them under keys that were not the ones of the index while the
+	transaction wrote them, see SoilLateKey. The copy is made again from the index when it is read next. An index that
+	has no copy is left alone: one that is not connected, and one that is new, whose entries are only in memory"
+	(index notNil and: [ index store isCopyOnWrite ]) ifTrue: [ index := nil ]
+]
+
 { #category : #journal }
 SoilDerivedIndex >> segment [
 	^ segment

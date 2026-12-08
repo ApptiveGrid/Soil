@@ -406,7 +406,11 @@ SoilTransaction >> continue [
 	readVersion := writeVersion.
 	writeVersion := nil.
 	journal := nil.
-	lastObjectIndexes := nil
+	lastObjectIndexes := nil.
+	"the collections the transaction wrote to read their indexes again: the copies hold the entries of this
+	commit under keys that were late, see SoilLateKey"
+	commitValidations do: [ :each |
+		(each isKindOf: SoilCollectionRecordCheck) ifTrue: [ each collection resetIndexCopies ] ]
 ]
 
 { #category : #accessing }
