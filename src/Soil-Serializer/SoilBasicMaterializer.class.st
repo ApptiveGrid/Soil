@@ -156,6 +156,8 @@ SoilBasicMaterializer >> nextTime [
 
 { #category : #reading }
 SoilBasicMaterializer >> nextUUID: aClass [ 
+	"The Pharo 12+ branch uses UUID>>#uuidData:, which Pharo 11 does not implement"
+	<ignoreNotImplementedSelectors: #(uuidData:)>
 	| uuid size byteArray |
 	size := self nextLengthEncodedInteger.
 	byteArray := SystemVersion current major < 12 
