@@ -23,7 +23,11 @@ Class {
 
 { #category : #aborting }
 SoilTransaction >> abort [
+	"a transaction that is aborted already has nothing to give up: the commit that
+	failed has aborted it, or a commit that went through has ended it. The caller that
+	aborts after an error, or in an ensure block, does not have to ask"
 	soil ifNil: [ ^ self  ].
+	self isAborted ifTrue: [ ^ self ].
 	self transactionManager abortTransaction: self
 ]
 
@@ -194,8 +198,12 @@ SoilTransaction >> basicCommit [
 		self transactionManager assertGateOpenFor: 'a commit'.
 	"enter lock phase. Acquire lock on global databaseVersion which centrally locks
 	the database for commiting until this checkpoint is done. The ensure block is needed
-	to be sure to release all locks at the end."
-		[ 
+	to be sure to release all locks at the end. A commit that fails from here on leaves
+	the transaction aborted: it has given ids to its new objects and its journal is built,
+	and a second commit would build on that journal and write the changes twice. The locks
+	are released first, the abort follows. A commit that fails before, at the gate, has
+	done nothing to the transaction, which can commit again."
+		[ [
 		"lock global database version and create a version for new modification"
 		writeVersion := self buildWriteVersion.
 		"lock all records in the segment and check indexes for out of date versions"
@@ -213,7 +221,8 @@ SoilTransaction >> basicCommit [
 		soil journal writeTransactionJournal: journal.
 		journal commitIn: soil.
 		soil journal addTransactionJournal: journal ]
-				ensure: [self releaseLocks ] ].
+				ensure: [self releaseLocks ] ]
+					ifCurtailed: [ self abort ] ].
 	soil notificationHandler transactionCommitted: self.
 	"any new behavior versions committed above are now durable - extend
 	SoilBehaviorRegistrys cached version histories to match"
