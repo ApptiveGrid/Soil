@@ -10,6 +10,9 @@ error.
   'aa' before 'b', not by their length.
 - ByteArray: the same.
 - a non-negative Integer: big endian, right aligned, zeros to the left. They order numerically.
+- a SoilCompositeKey: the bytes of its parts one after the other, left aligned like a byte array, zeros to the right. If a
+  part is the id of an object that is new in the transaction, which has no bytes yet, the key is a SoilLateKey of the width,
+  which gets its bytes when the ids are set.
 Everything else is an error with the value in the message: nil, a WideString, a negative number, a
 Float, a Date, a Boolean. A SoilUnsupportedError, whether the value is put into an index or only
 compared.
@@ -59,9 +62,26 @@ SoilKeyEncoding >> encode: aValue width: anInteger [
 			^ SoilUnsupportedError signal:
 				aValue printString , ' does not fit in ' , anInteger asString , ' bytes' ].
 		^ aValue asByteArrayOfSize: anInteger ].
+	aValue class == SoilCompositeKey ifTrue: [ ^ self encodeCompositeKey: aValue width: anInteger ].
 	^ SoilUnsupportedError signal:
 		aValue printString , ' (' , aValue class name
-		, ') cannot be indexed, only byte strings, byte arrays and non-negative integers can'
+		, ') cannot be indexed, only byte strings, byte arrays, non-negative integers and composite keys can'
+]
+
+{ #category : #encoding }
+SoilKeyEncoding >> encodeCompositeKey: aKey width: anInteger [
+	"the bytes of the parts of aKey, left aligned, anInteger of them. A part of an object that is new has no bytes yet:
+	the answer is a SoilLateKey of anInteger bytes then"
+	| size parts |
+	size := aKey keyByteSize.
+	size > anInteger ifTrue: [
+		^ SoilUnsupportedError signal:
+			aKey printString , ' is ' , size asString , ' bytes and does not fit in '
+			, anInteger asString , ' bytes' ].
+	parts := aKey parts , { ByteArray new: anInteger - size }.
+	^ aKey hasKeyBytes
+		ifTrue: [ ByteArray streamContents: [ :stream | parts do: [ :each | stream nextPutAll: each keyBytes ] ] ]
+		ifFalse: [ SoilLateKey parts: parts width: anInteger ]
 ]
 
 { #category : #testing }
@@ -90,5 +110,5 @@ SoilKeyEncoding >> naturalSizeOf: aValue [
 		ifFalse: [
 			(self isBytesLike: aValue)
 				ifTrue: [ aValue size ]
-				ifFalse: [ 1 ] ]
+				ifFalse: [ aValue class == SoilCompositeKey ifTrue: [ aValue keyByteSize ] ifFalse: [ 1 ] ] ]
 ]

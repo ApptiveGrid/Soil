@@ -16,14 +16,19 @@ Class {
 		'commitStrategy',
 		'changedBehaviorDescriptions',
 		'needsCheckpoint',
-		'commitValidations'
+		'commitValidations',
+		'temporaryNumbers'
 	],
 	#category : #'Soil-Core-Model'
 }
 
 { #category : #aborting }
 SoilTransaction >> abort [
+	"a transaction that is aborted already has nothing to give up: the commit that
+	failed has aborted it, or a commit that went through has ended it. The caller that
+	aborts after an error, or in an ensure block, does not have to ask"
 	soil ifNil: [ ^ self  ].
+	self isAborted ifTrue: [ ^ self ].
 	self transactionManager abortTransaction: self
 ]
 
@@ -171,7 +176,8 @@ SoilTransaction >> basicAbort [
 	commitStrategy reset.
 	behaviorDescriptions := nil.
 	idMap := nil.
-	objectMap := nil
+	objectMap := nil.
+	temporaryNumbers := nil
 ]
 
 { #category : #accessing }
@@ -194,8 +200,12 @@ SoilTransaction >> basicCommit [
 		self transactionManager assertGateOpenFor: 'a commit'.
 	"enter lock phase. Acquire lock on global databaseVersion which centrally locks
 	the database for commiting until this checkpoint is done. The ensure block is needed
-	to be sure to release all locks at the end."
-		[ 
+	to be sure to release all locks at the end. A commit that fails from here on leaves
+	the transaction aborted: it has given ids to its new objects and its journal is built,
+	and a second commit would build on that journal and write the changes twice. The locks
+	are released first, the abort follows. A commit that fails before, at the gate, has
+	done nothing to the transaction, which can commit again."
+		[ [
 		"lock global database version and create a version for new modification"
 		writeVersion := self buildWriteVersion.
 		"lock all records in the segment and check indexes for out of date versions"
@@ -213,7 +223,8 @@ SoilTransaction >> basicCommit [
 		soil journal writeTransactionJournal: journal.
 		journal commitIn: soil.
 		soil journal addTransactionJournal: journal ]
-				ensure: [self releaseLocks ] ].
+				ensure: [self releaseLocks ] ]
+					ifCurtailed: [ self abort ] ].
 	soil notificationHandler transactionCommitted: self.
 	"any new behavior versions committed above are now durable - extend
 	SoilBehaviorRegistrys cached version histories to match"
@@ -406,7 +417,9 @@ SoilTransaction >> continue [
 	readVersion := writeVersion.
 	writeVersion := nil.
 	journal := nil.
-	lastObjectIndexes := nil
+	lastObjectIndexes := nil.
+	"the new objects have their ids now: what goes into a key for them is their id, see #keyPartOf:"
+	temporaryNumbers := nil
 ]
 
 { #category : #accessing }
@@ -579,6 +592,20 @@ SoilTransaction >> isWritable [
 SoilTransaction >> journal [ 
 	^ journal ifNil: [ 
 		journal := self newJournal ]
+]
+
+{ #category : #api }
+SoilTransaction >> keyPartOf: anObject [
+	"what goes into a SoilCompositeKey for anObject, an object that is stored, a proxy of one or an object that is new in
+	this transaction. A stored object has its id, which has bytes. The id of a new object has no index until the commit gives
+	it one, so its part holds the id and a temporary number of this transaction, which stands for it in the order of the keys
+	until then, see SoilNewObjectKeyPart. The number is the same each time for the same object. Aborting the transaction and
+	a commit that continues it end the numbers: the new objects have ids then"
+	| id |
+	id := self objectIdOf: anObject.
+	^ id isInitialized
+		ifTrue: [ id ]
+		ifFalse: [ SoilNewObjectKeyPart objectId: id number: (self temporaryNumberOf: id) ]
 ]
 
 { #category : #private }
@@ -917,6 +944,14 @@ SoilTransaction >> soil: aSoil [
 { #category : #accessing }
 SoilTransaction >> start [
 	createdAt := DateAndTime now
+]
+
+{ #category : #private }
+SoilTransaction >> temporaryNumberOf: anObjectId [
+	"the number of an object id that has no index yet, counted in the order the ids were first asked for. The ids are the keys of
+	the dictionary by identity: an id that is set changes its hash"
+	temporaryNumbers ifNil: [ temporaryNumbers := IdentityDictionary new ].
+	^ temporaryNumbers at: anObjectId ifAbsentPut: [ temporaryNumbers size + 1 ]
 ]
 
 { #category : #accessing }

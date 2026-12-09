@@ -11,6 +11,13 @@ Object >> isObjectId [
 ]
 
 { #category : #'*Soil-Core' }
+Object >> isSoilKeyPart [
+	"whether I can be a part of a SoilCompositeKey: a byte array, the id of an object that is stored, or what
+	SoilTransaction>>#keyPartOf: answers"
+	^ false
+]
+
+{ #category : #'*Soil-Core' }
 Object >> isSoilProxy [ 
 	^ false
 ]

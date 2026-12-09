@@ -35,7 +35,8 @@ Class {
 		'transaction',
 		'multiKey',
 		'buildState',
-		'buildPosition'
+		'buildPosition',
+		'copyVersion'
 	],
 	#category : #'Soil-Core-Index-Common'
 }
@@ -66,7 +67,7 @@ SoilDerivedIndex class >> selector: aSymbol keySize: anInteger [
 
 { #category : #accessing }
 SoilDerivedIndex class >> soilTransientInstVars [
-	^ #( index segment transaction )
+	^ #( index segment transaction copyVersion )
 ]
 
 { #category : #'instance creation' }
@@ -233,8 +234,17 @@ SoilDerivedIndex >> includesKey: aKey [
 { #category : #accessing }
 SoilDerivedIndex >> index [
 	"connected on first use, not when materialized, see SoilIndexedDictionary>>index.
-	A copy-on-write version, so that all changes are per transaction"
+	A copy-on-write version, so that all changes are per transaction. A commit that continues the transaction has
+	written the entries to the index, and the copy holds them under keys that were not the ones of the index while the
+	transaction wrote them, see SoilLateKey. The copy is made again from the index when the read version of the transaction
+	is not the one it was made at. An index that is new in the transaction lives in memory until the commit, which writes
+	its entries to the index on disk: it takes its version there, see #soilBasicSerialize:, and is read from the disk after
+	a commit that continues the transaction"
+	(copyVersion notNil and: [ copyVersion ~= transaction readVersion ]) ifTrue: [
+		index := nil.
+		copyVersion := nil ].
 	^ index ifNil: [
+		copyVersion := transaction readVersion.
 		index := ((transaction segmentAt: segment) indexAt: id) asCopyOnWrite.
 		index id: id.
 		index ]
@@ -444,6 +454,9 @@ SoilDerivedIndex >> soilBasicSerialize: aSerializer [
 	super soilBasicSerialize: aSerializer.
 	aSerializer registerIndex: self.
 	self isPresentOnDisk ifFalse: [
+		"the index in memory holds the entries of the transaction, some under late keys. The commit writes them to
+		the index on disk and a commit that continues the transaction changes the read version: #index reads from the disk then"
+		copyVersion := transaction readVersion.
 		transaction
 			addJournalEntry: (self index newIndexEntry
 				id: id;
