@@ -16,7 +16,8 @@ Class {
 		'commitStrategy',
 		'changedBehaviorDescriptions',
 		'needsCheckpoint',
-		'commitValidations'
+		'commitValidations',
+		'temporaryNumbers'
 	],
 	#category : #'Soil-Core-Model'
 }
@@ -175,7 +176,8 @@ SoilTransaction >> basicAbort [
 	commitStrategy reset.
 	behaviorDescriptions := nil.
 	idMap := nil.
-	objectMap := nil
+	objectMap := nil.
+	temporaryNumbers := nil
 ]
 
 { #category : #accessing }
@@ -415,7 +417,9 @@ SoilTransaction >> continue [
 	readVersion := writeVersion.
 	writeVersion := nil.
 	journal := nil.
-	lastObjectIndexes := nil
+	lastObjectIndexes := nil.
+	"the new objects have their ids now: what goes into a key for them is their id, see #keyPartOf:"
+	temporaryNumbers := nil
 ]
 
 { #category : #accessing }
@@ -588,6 +592,20 @@ SoilTransaction >> isWritable [
 SoilTransaction >> journal [ 
 	^ journal ifNil: [ 
 		journal := self newJournal ]
+]
+
+{ #category : #api }
+SoilTransaction >> keyPartOf: anObject [
+	"what goes into a SoilCompositeKey for anObject, an object that is stored, a proxy of one or an object that is new in
+	this transaction. A stored object has its id, which has bytes. The id of a new object has no index until the commit gives
+	it one, so its part holds the id and a temporary number of this transaction, which stands for it in the order of the keys
+	until then, see SoilNewObjectKeyPart. The number is the same each time for the same object. Aborting the transaction and
+	a commit that continues it end the numbers: the new objects have ids then"
+	| id |
+	id := self objectIdOf: anObject.
+	^ id isInitialized
+		ifTrue: [ id ]
+		ifFalse: [ SoilNewObjectKeyPart objectId: id number: (self temporaryNumberOf: id) ]
 ]
 
 { #category : #private }
@@ -926,6 +944,14 @@ SoilTransaction >> soil: aSoil [
 { #category : #accessing }
 SoilTransaction >> start [
 	createdAt := DateAndTime now
+]
+
+{ #category : #private }
+SoilTransaction >> temporaryNumberOf: anObjectId [
+	"the number of an object id that has no index yet, counted in the order the ids were first asked for. The ids are the keys of
+	the dictionary by identity: an id that is set changes its hash"
+	temporaryNumbers ifNil: [ temporaryNumbers := IdentityDictionary new ].
+	^ temporaryNumbers at: anObjectId ifAbsentPut: [ temporaryNumbers size + 1 ]
 ]
 
 { #category : #accessing }
