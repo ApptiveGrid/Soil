@@ -35,7 +35,8 @@ Class {
 		'transaction',
 		'multiKey',
 		'buildState',
-		'buildPosition'
+		'buildPosition',
+		'copyVersion'
 	],
 	#category : #'Soil-Core-Index-Common'
 }
@@ -75,7 +76,7 @@ SoilDerivedIndex class >> uniqueSelector: aSymbol keySize: anInteger [
 
 { #category : #accessing }
 SoilDerivedIndex class >> soilTransientInstVars [
-	^ #( index segment transaction )
+	^ #( index segment transaction copyVersion )
 ]
 
 { #category : #visiting }
@@ -205,8 +206,15 @@ SoilDerivedIndex >> id: aString [
 { #category : #accessing }
 SoilDerivedIndex >> index [
 	"connected on first use, not when materialized, see SoilIndexedDictionary>>index.
-	A copy-on-write version, so that all changes are per transaction"
+	A copy-on-write version, so that all changes are per transaction. A commit that continues the transaction has
+	written the entries to the index, and the copy holds them under keys that were not the ones of the index while the
+	transaction wrote them, see SoilLateKey. The copy is made again from the index when the read version of the transaction
+	is not the one it was made at. An index that has no copy is left alone: one that is new, whose entries are only in memory"
+	(copyVersion notNil and: [ copyVersion ~= transaction readVersion ]) ifTrue: [
+		index := nil.
+		copyVersion := nil ].
 	^ index ifNil: [
+		copyVersion := transaction readVersion.
 		index := ((transaction segmentAt: segment) indexAt: id) asCopyOnWrite.
 		index id: id.
 		index ]
