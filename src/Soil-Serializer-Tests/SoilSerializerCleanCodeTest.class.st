@@ -219,7 +219,7 @@ SoilSerializerCleanCodeTest >> testNoUncategorizedMethods [
 { #category : #tests }
 SoilSerializerCleanCodeTest >> testNoUnimplementedCalls [
 
-	| remaining |
+	| remaining selectorCheck |
 	"To tag selectors send that are not implemented that should not trigger this rule, use the pragma 
 	<ignoreNotImplementedSelectors: #(selector:to:be:ignored)>"
 
@@ -229,11 +229,17 @@ SoilSerializerCleanCodeTest >> testNoUnimplementedCalls [
 	want to clean up, just run it."
 	self skip.
 
+	"Pharo 13 deprecated #isSelectorSymbol with a transformation to #isUsedAsSelectorSymbol.
+	Use perform: so running the test on newer Pharo does not rewrite this method"
+	selectorCheck := SystemVersion current major < 13
+		ifTrue: [ #isSelectorSymbol ]
+		ifFalse: [ #isUsedAsSelectorSymbol ].
+
 	remaining := self packageToCheck methods select: [ :meth | 
 		             | ignored |
 		             ignored := meth allIgnoredNotImplementedSelectors.
 						 meth messages anySatisfy: [ :m | 
-			             m isSelectorSymbol not and: [ 
+			             (m perform: selectorCheck) not and: [ 
 				             (ignored includes: m) not ] ] ].
 	
 	self assert: remaining isEmpty description: ('the following methods send selectors that do not exist', remaining asString)
