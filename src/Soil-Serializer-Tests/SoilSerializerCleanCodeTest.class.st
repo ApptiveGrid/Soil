@@ -223,12 +223,6 @@ SoilSerializerCleanCodeTest >> testNoUnimplementedCalls [
 	"To tag selectors send that are not implemented that should not trigger this rule, use the pragma 
 	<ignoreNotImplementedSelectors: #(selector:to:be:ignored)>"
 
-	"Skipped like its Soil-Core twin in SoilCleanCodeTest. The serializer carries
-	Pharo-version-specific paths - #nextCompiledBlock12: and friends - so which selectors
-	exist and which are sent depends on the image the CI matrix happens to build in. If you
-	want to clean up, just run it."
-	self skip.
-
 	remaining := self packageToCheck methods select: [ :meth | 
 		             | ignored |
 		             ignored := meth allIgnoredNotImplementedSelectors.

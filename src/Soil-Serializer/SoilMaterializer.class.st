@@ -127,6 +127,8 @@ SoilMaterializer >> nextCompiledBlock11: aClass [
 { #category : #reading }
 SoilMaterializer >> nextCompiledBlock12: aClass [
 
+	"Only used on Pharo 12 and newer. Pharo 11 does not implement #basicNew:header:"
+	<ignoreNotImplementedSelectors: #(basicNew:header:)>
 	| header bytecodesSize compiledBlock |
 	header := self nextSoilObject.
 	bytecodesSize := self nextLengthEncodedInteger.
@@ -157,6 +159,8 @@ SoilMaterializer >> nextCompiledBlock: aClass [
 { #category : #reading }
 SoilMaterializer >> nextCompiledMethod11: aClass [
 
+	"Only used on Pharo 11 and older. Newer Pharo versions do not implement CompiledMethod>>#trailer"
+	<ignoreNotImplementedSelectors: #(trailer)>
  	| header bytecodesPlusTrailerSize compiledMethod |
 
  	header :=  self nextSoilObject.
@@ -197,6 +201,8 @@ SoilMaterializer >> nextCompiledMethod11: aClass [
 { #category : #reading }
 SoilMaterializer >> nextCompiledMethod12: aClass [
 
+	"Only used on Pharo 12 and newer. Pharo 11 implements neither #basicNew:header: nor #trailerSize"
+	<ignoreNotImplementedSelectors: #(basicNew:header: trailerSize)>
 	| header bytecodesPlusTrailerSize compiledMethod |
 	header := self nextSoilObject.
 	bytecodesPlusTrailerSize := self nextLengthEncodedInteger.
