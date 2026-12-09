@@ -36,11 +36,6 @@ SoilWinOverlappedStruct >> hEvent: anObject [
 	handle pointerAt: OFFSET_HEVENT put: anObject getHandle.
 ]
 
-{ #category : #initialization }
-SoilWinOverlappedStruct >> initialize [
-	super initialize
-]
-
 { #category : #'accessing - structure variables' }
 SoilWinOverlappedStruct >> internal [
 	"This method was automatically generated"

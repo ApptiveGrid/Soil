@@ -280,7 +280,7 @@ Soil >> drainedGateWithin: aDuration do: aBlock [
 	"like #drainedGateDo:, waiting up to aDuration for open transactions to end. The
 	process that runs aBlock uses the database as usual, #garbageCollect included"
 	self closeGateAndDrainWithin: aDuration.
-	^ [ aBlock value ] ensure: [ self openGate ]
+	^ aBlock ensure: [ self openGate ]
 ]
 
 { #category : #logging }

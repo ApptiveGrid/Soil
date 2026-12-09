@@ -52,11 +52,6 @@ SoilKeyRange >> includesFirst [
 	^ includesFirst
 ]
 
-{ #category : #accessing }
-SoilKeyRange >> includesLast [
-	^ includesLast
-]
-
 { #category : #testing }
 SoilKeyRange >> includesKey: aKey [
 	| key |
@@ -67,6 +62,11 @@ SoilKeyRange >> includesKey: aKey [
 			includesLast
 				ifTrue: [ key <= self lastIndexKey ]
 				ifFalse: [ key < self lastIndexKey ] ]
+]
+
+{ #category : #accessing }
+SoilKeyRange >> includesLast [
+	^ includesLast
 ]
 
 { #category : #accessing }

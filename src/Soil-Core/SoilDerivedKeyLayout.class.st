@@ -57,6 +57,11 @@ SoilDerivedKeyLayout >> encoding [
 	^ encoding ifNil: [ SoilKeyEncoding standard ]
 ]
 
+{ #category : #testing }
+SoilDerivedKeyLayout >> isUnique [
+	^ unique
+]
+
 { #category : #accessing }
 SoilDerivedKeyLayout >> keyFor: aValue primaryKey: aByteArray [
 	"the key of the entry of the element with primary key aByteArray whose attribute is aValue,
@@ -154,9 +159,4 @@ SoilDerivedKeyLayout >> setKeySize: anInteger unique: aBoolean primaryKeySize: a
 	keySize := anInteger.
 	unique := aBoolean.
 	primaryKeySize := anotherInteger
-]
-
-{ #category : #testing }
-SoilDerivedKeyLayout >> isUnique [
-	^ unique
 ]
