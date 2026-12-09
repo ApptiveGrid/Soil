@@ -1,3 +1,8 @@
+"
+I migrate a database from format version 1 to version 2.
+
+Format version 2 brought index version 3, which adds back links to pages. Old and new pages cannot be mixed, so I compact every index (and the behavior registry index), which reads the old format and writes the new one. The journal stays as it is.
+"
 Class {
 	#name : #SoilDatabaseMigrationV2,
 	#superclass : #SoilDatabaseMigration,
