@@ -60,6 +60,25 @@ SoilLateKeyInCopyTest >> committedCollectionWithEntries: aNumber [
 ]
 
 { #category : #helpers }
+SoilLateKeyInCopyTest >> continueWithAHolderThatMovesAndOneThatIsNewIn: aTransaction targets: anArray holder: aHolder [
+	"what a transaction does after #commitAndContinue with the entries it wrote under late keys: moves the holder to the
+	other target, adds a holder of the first one, asks the index and commits. A new transaction sees the entries as they are"
+	| tx |
+	aHolder targets: { anArray last }.
+	aTransaction root update: aHolder.
+	self addItem: (SoilReferencingItem id: 'i' targets: { anArray first }) in: aTransaction.
+	self assert: (self holdersOf: anArray first in: aTransaction) equals: #( 'i' ).
+	self assert: (self holdersOf: anArray last in: aTransaction) equals: #( 'h' ).
+	self assert: (self entriesOf: aTransaction) equals: 2.
+	aTransaction commit.
+	tx := soil newTransaction.
+	self assert: (self entriesOf: tx) equals: 2.
+	self assert: (self holdersOf: (self itemIn: tx id: 'a') in: tx) equals: #( 'i' ).
+	self assert: (self holdersOf: (self itemIn: tx id: 'b') in: tx) equals: #( 'h' ).
+	tx abort
+]
+
+{ #category : #helpers }
 SoilLateKeyInCopyTest >> derivedIn: aTransaction [
 	^ aTransaction root indexFor: #targetKeys
 ]
@@ -111,6 +130,13 @@ SoilLateKeyInCopyTest >> newCollection [
 ]
 
 { #category : #helpers }
+SoilLateKeyInCopyTest >> newCollectionWithoutIndex [
+	^ SoilIndexedCollection new
+		index: ((SoilIndexedDictionary newWithBackend: SoilSkipList) keySize: 8; maxLevel: 16; yourself) selector: #id;
+		yourself
+]
+
+{ #category : #helpers }
 SoilLateKeyInCopyTest >> objectIdOf: anItem in: aTransaction [
 	anItem isSoilProxy ifTrue: [ ^ anItem objectId ].
 	^ aTransaction objectIndex at: anItem ifPresent: [ :record | record objectId ]
@@ -139,6 +165,41 @@ SoilLateKeyInCopyTest >> tearDown [
 	SoilReferencingItem current: nil.
 	soil ifNotNil: [ soil close ].
 	super tearDown
+]
+
+{ #category : #tests }
+SoilLateKeyInCopyTest >> testACollectionAndItsIndexThatAreNewLoseTheEntryOfAHolderThatLetsGoAfterACommitAndContinue [
+	| tx a holder |
+	tx := soil newTransaction.
+	tx root: self newCollection.
+	a := self addItem: (SoilReferencingItem id: 'a') in: tx.
+	holder := self addItem: (SoilReferencingItem id: 'h' targets: { a }) in: tx.
+	tx commitAndContinue.
+	holder targets: #().
+	tx root update: holder.
+	self assert: (self entriesOf: tx) equals: 0.
+	self addItem: (SoilReferencingItem id: 'i' targets: { a }) in: tx.
+	self assert: (self holdersOf: a in: tx) equals: #( 'i' ).
+	tx commit.
+	tx := soil newTransaction.
+	self assert: (self entriesOf: tx) equals: 1.
+	self assert: (self holdersOf: (self itemIn: tx id: 'a') in: tx) equals: #( 'i' ).
+	tx abort
+]
+
+{ #category : #tests }
+SoilLateKeyInCopyTest >> testACollectionAndItsIndexThatAreNewWithTheirTargetsKeepTheirEntriesAfterACommitAndContinue [
+	| tx a b holder |
+	tx := soil newTransaction.
+	tx root: self newCollection.
+	a := self addItem: (SoilReferencingItem id: 'a') in: tx.
+	b := self addItem: (SoilReferencingItem id: 'b') in: tx.
+	holder := self addItem: (SoilReferencingItem id: 'h' targets: { a }) in: tx.
+	self assert: (self entriesOf: tx) equals: 1.
+	tx commitAndContinue.
+	"the index is new in this transaction: the entries are the ones of the commit, found by the ids now"
+	self assert: (self holdersOf: a in: tx) equals: #( 'h' ).
+	self continueWithAHolderThatMovesAndOneThatIsNewIn: tx targets: { a. b } holder: holder
 ]
 
 { #category : #tests }
@@ -231,6 +292,23 @@ SoilLateKeyInCopyTest >> testAKeyBuiltAgainFindsTheEntryInTheCopy [
 	self deny: ((self derivedIn: tx) includesKey: (self keyOf: target for: target in: tx)).
 	self deny: ((self derivedIn: tx) holdsKey: key objectId: (self objectIdOf: target in: tx)).
 	tx abort
+]
+
+{ #category : #tests }
+SoilLateKeyInCopyTest >> testAnIndexAddedToAStoredCollectionWithItsNewTargetsKeepsItsEntriesAfterACommitAndContinue [
+	| tx a b holder |
+	tx := soil newTransaction.
+	tx root: self newCollectionWithoutIndex.
+	tx commit.
+	tx := soil newTransaction.
+	a := self addItem: (SoilReferencingItem id: 'a') in: tx.
+	b := self addItem: (SoilReferencingItem id: 'b') in: tx.
+	holder := self addItem: (SoilReferencingItem id: 'h' targets: { a }) in: tx.
+	tx root addIndex: (SoilDerivedIndex multiKeySelector: #targetKeys keySize: 24).
+	self assert: (self entriesOf: tx) equals: 1.
+	tx commitAndContinue.
+	self assert: (self holdersOf: a in: tx) equals: #( 'h' ).
+	self continueWithAHolderThatMovesAndOneThatIsNewIn: tx targets: { a. b } holder: holder
 ]
 
 { #category : #tests }

@@ -104,6 +104,32 @@ SoilIndexedCollectionMultiKeyTest >> tearDown [
 ]
 
 { #category : #tests }
+SoilIndexedCollectionMultiKeyTest >> testACollectionAndItsIndexThatAreNewInTheTransactionTakeUpdatesAfterACommitAndContinue [
+	| tx tx2 item |
+	tx := soil newTransaction.
+	tx root: self newCollection.
+	item := self item: { 'p1'. #( 'a' 'b' ) }.
+	tx root add: item.
+	tx root add: (self item: { 'p2'. #( 'b' ) }).
+	tx commitAndContinue.
+	"the index was new in this transaction and is the one the commit wrote: the next changes go on it"
+	item tags: #( 'b' 'c' ).
+	tx root update: item.
+	tx root add: (self item: { 'p3'. #( 'a' ) }).
+	self assert: (self idsFound: 'a' in: tx) equals: #( 'p3' ).
+	self assert: (self idsFound: 'b' in: tx) equals: #( 'p1' 'p2' ).
+	self assert: (self idsFound: 'c' in: tx) equals: #( 'p1' ).
+	tx commit.
+
+	tx2 := soil newTransaction.
+	self assert: (tx2 root indexFor: #tags) query count equals: 4.
+	self assert: (self idsFound: 'a' in: tx2) equals: #( 'p3' ).
+	self assert: (self idsFound: 'b' in: tx2) equals: #( 'p1' 'p2' ).
+	self assert: (self idsFound: 'c' in: tx2) equals: #( 'p1' ).
+	tx2 abort
+]
+
+{ #category : #tests }
 SoilIndexedCollectionMultiKeyTest >> testAnElementIsFoundTwiceInARangeWithItsKey [
 	| tx query iterator second |
 	self committedItems: {
@@ -154,6 +180,36 @@ SoilIndexedCollectionMultiKeyTest >> testAnElementWithThreeValuesHasThreeEntries
 	self assert: (tx root indexFor: #tags) query count equals: 3.
 	self assert: tx root values size equals: 1.
 	tx abort
+]
+
+{ #category : #tests }
+SoilIndexedCollectionMultiKeyTest >> testAnIndexAddedInTheTransactionTakesUpdatesAfterACommitAndContinue [
+	| tx tx2 item |
+	tx := soil newTransaction.
+	tx root: (SoilIndexedCollection new
+		index: ((SoilIndexedDictionary newWithBackend: SoilSkipList) keySize: 8; maxLevel: 16; yourself) selector: #id;
+		yourself).
+	tx commit.
+	tx := soil newTransaction.
+	item := self item: { 'p1'. #( 'a' 'b' ) }.
+	tx root add: item.
+	tx root add: (self item: { 'p2'. #( 'b' ) }).
+	tx root addIndex: (SoilDerivedIndex multiKeySelector: #tags keySize: 24).
+	tx commitAndContinue.
+	item tags: #( 'b' 'c' ).
+	tx root update: item.
+	tx root add: (self item: { 'p3'. #( 'a' ) }).
+	self assert: (self idsFound: 'a' in: tx) equals: #( 'p3' ).
+	self assert: (self idsFound: 'b' in: tx) equals: #( 'p1' 'p2' ).
+	self assert: (self idsFound: 'c' in: tx) equals: #( 'p1' ).
+	tx commit.
+
+	tx2 := soil newTransaction.
+	self assert: (tx2 root indexFor: #tags) query count equals: 4.
+	self assert: (self idsFound: 'a' in: tx2) equals: #( 'p3' ).
+	self assert: (self idsFound: 'b' in: tx2) equals: #( 'p1' 'p2' ).
+	self assert: (self idsFound: 'c' in: tx2) equals: #( 'p1' ).
+	tx2 abort
 ]
 
 { #category : #tests }
