@@ -223,12 +223,6 @@ SoilSerializerCleanCodeTest >> testNoUnimplementedCalls [
 	"To tag selectors send that are not implemented that should not trigger this rule, use the pragma 
 	<ignoreNotImplementedSelectors: #(selector:to:be:ignored)>"
 
-	"Skipped like its Soil-Core twin in SoilCleanCodeTest. The serializer carries
-	Pharo-version-specific paths - #nextCompiledBlock12: and friends - so which selectors
-	exist and which are sent depends on the image the CI matrix happens to build in. If you
-	want to clean up, just run it."
-	self skip.
-
 	"Pharo 13 deprecated #isSelectorSymbol with a transformation to #isUsedAsSelectorSymbol.
 	Use perform: so running the test on newer Pharo does not rewrite this method"
 	selectorCheck := SystemVersion current major < 13

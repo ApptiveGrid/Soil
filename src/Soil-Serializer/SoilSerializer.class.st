@@ -181,6 +181,8 @@ SoilSerializer >> nextPutSystemDictionary: aCollection [
 
 { #category : #writing }
 SoilSerializer >> nextPutUUID: aUUID [
+	"The Pharo 12+ branch uses UUID>>#uuidData, which Pharo 11 does not implement"
+	<ignoreNotImplementedSelectors: #(uuidData)>
 	| uuidData |
 	uuidData := SystemVersion current major < 12 ifTrue: [ aUUID ] ifFalse: [ aUUID uuidData ].
 	self 
