@@ -117,7 +117,8 @@ SoilTransaction >> addObserver: anObserver [
 	nothing to write: that one has changed nothing, like a transaction that only read.
 
 	I only tell. An error in an observer is said through the database's #emit: and
-	goes no further: the commit and the other observers do not notice. An observer is
+	goes no further: the commit and the other observers do not notice. The one way for
+	an observer to stop a commit is SoilCommitRefused, signalled in #aboutToCommit:. An observer is
 	told in the process that commits or aborts, and stays with me if I go on after
 	#commitAndContinue. Added again, the same one is ignored"
 	observers ifNil: [ observers := OrderedCollection new ].
@@ -132,8 +133,13 @@ SoilTransaction >> announceAborted [
 
 { #category : #observing }
 SoilTransaction >> announceAboutToCommit [
+	"as #observersDo:during:, but a refusal of the commit (SoilCommitRefused) gets out and
+	stops it: the observers after the one that refused are not told"
 	observers ifNil: [ ^ self ].
-	self observersDo: [ :each | each aboutToCommit: self ] during: 'aboutToCommit:'
+	observers copy do: [ :each |
+		[ each aboutToCommit: self ]
+			on: Error - SoilCommitRefused
+			do: [ :error | self observerFailed: error during: 'aboutToCommit:' ] ]
 ]
 
 { #category : #observing }
@@ -857,14 +863,18 @@ SoilTransaction >> objectWithId: objectId [
 ]
 
 { #category : #observing }
+SoilTransaction >> observerFailed: anError during: aString [
+	soil ifNotNil: [
+		soil emit: 'an observer of a transaction failed in ', aString, ': ', anError description ]
+]
+
+{ #category : #observing }
 SoilTransaction >> observersDo: aBlock during: aString [
 	"over a copy: an observer may remove itself while it is told"
 	observers copy do: [ :each |
 		[ aBlock value: each ]
 			on: Error
-			do: [ :error |
-				soil ifNotNil: [
-					soil emit: 'an observer of a transaction failed in ', aString, ': ', error description ] ] ]
+			do: [ :error | self observerFailed: error during: aString ] ]
 ]
 
 { #category : #printing }
