@@ -17,7 +17,8 @@ Class {
 		'changedBehaviorDescriptions',
 		'needsCheckpoint',
 		'commitValidations',
-		'temporaryNumbers'
+		'temporaryNumbers',
+		'observers'
 	],
 	#category : #'Soil-Core-Model'
 }
@@ -103,6 +104,44 @@ SoilTransaction >> addObjectToBeCommited: anObject [
 	commitStrategy addRecord: record 
 ]
 
+{ #category : #observing }
+SoilTransaction >> addObserver: anObserver [
+	"anObserver is told what becomes of me. It understands three messages, each with me
+	as the argument:
+
+	#aboutToCommit: before a commit serializes anything. The observer can still write
+	here, and what it writes is part of this commit. A commit that is refused at the
+	gate can be tried again, and says it again.
+	#committed: after a commit that wrote something.
+	#aborted: after an abort, after a commit that failed, and after a commit that had
+	nothing to write: that one has changed nothing, like a transaction that only read.
+
+	I only tell. An error in an observer is said through the database's #emit: and
+	goes no further: the commit and the other observers do not notice. An observer is
+	told in the process that commits or aborts, and stays with me if I go on after
+	#commitAndContinue. Added again, the same one is ignored"
+	observers ifNil: [ observers := OrderedCollection new ].
+	(observers identityIncludes: anObserver) ifFalse: [ observers add: anObserver ]
+]
+
+{ #category : #observing }
+SoilTransaction >> announceAborted [
+	observers ifNil: [ ^ self ].
+	self observersDo: [ :each | each aborted: self ] during: 'aborted:'
+]
+
+{ #category : #observing }
+SoilTransaction >> announceAboutToCommit [
+	observers ifNil: [ ^ self ].
+	self observersDo: [ :each | each aboutToCommit: self ] during: 'aboutToCommit:'
+]
+
+{ #category : #observing }
+SoilTransaction >> announceCommitted [
+	observers ifNil: [ ^ self ].
+	self observersDo: [ :each | each committed: self ] during: 'committed:'
+]
+
 { #category : #accessing }
 SoilTransaction >> atObjectId: anObjectId putNewVersionOf: anObject [
 	"anObject in place of what is stored at anObjectId, as its next version.
@@ -177,7 +216,8 @@ SoilTransaction >> basicAbort [
 	behaviorDescriptions := nil.
 	idMap := nil.
 	objectMap := nil.
-	temporaryNumbers := nil
+	temporaryNumbers := nil.
+	observers := nil
 ]
 
 { #category : #accessing }
@@ -816,6 +856,17 @@ SoilTransaction >> objectWithId: objectId [
 				yourself ]
 ]
 
+{ #category : #observing }
+SoilTransaction >> observersDo: aBlock during: aString [
+	"over a copy: an observer may remove itself while it is told"
+	observers copy do: [ :each |
+		[ aBlock value: each ]
+			on: Error
+			do: [ :error |
+				soil ifNotNil: [
+					soil emit: 'an observer of a transaction failed in ', aString, ': ', error description ] ] ]
+]
+
 { #category : #printing }
 SoilTransaction >> printOn: aStream [ 
 	aStream << 'transaction read: ' << readVersion asString << ', write: ' << writeVersion asString
@@ -891,6 +942,12 @@ SoilTransaction >> releaseLocks [
 SoilTransaction >> removeLock: aLock [ 
 	aLock release.
 	locks remove: aLock
+]
+
+{ #category : #observing }
+SoilTransaction >> removeObserver: anObserver [
+	observers ifNil: [ ^ self ].
+	observers remove: anObserver ifAbsent: [ ]
 ]
 
 { #category : #accessing }

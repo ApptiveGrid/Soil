@@ -19,7 +19,8 @@ SoilTransactionManager >> abortAll [
 { #category : #'commit/abort' }
 SoilTransactionManager >> abortTransaction: aTransaction [ 	
 	soil ifNotNil: [  
-		soil notificationHandler transactionAborted: self ].
+		soil notificationHandler transactionAborted: aTransaction ].
+	aTransaction announceAborted.
 	aTransaction basicAbort.
 	self removeTransaction: aTransaction 
 
@@ -33,6 +34,17 @@ SoilTransactionManager >> addTransaction: aSoilTransaction [
 	semaphore critical: [  
 		self assertGateOpenFor: 'a new transaction'.
 		transactions add: aSoilTransaction ]
+]
+
+{ #category : #'commit/abort' }
+SoilTransactionManager >> announceEndOfCommitOf: aTransaction [
+	"a commit that had nothing to write has changed nothing. To who observes the
+	transaction that is an abort, see SoilTransaction>>addObserver:. A commit that
+	failed has left through #abortTransaction: and does not get here. The observers
+	are told before the checkpoint: what is committed is in the journal and can be read"
+	aTransaction needsCommit
+		ifTrue: [ aTransaction announceCommitted ]
+		ifFalse: [ aTransaction announceAborted ]
 ]
 
 { #category : #gate }
@@ -86,7 +98,9 @@ SoilTransactionManager >> closeGateAndDrainWithin: aDuration [
 
 { #category : #'commit/abort' }
 SoilTransactionManager >> commitAndContinueTransaction: aTransaction [ 	
+	aTransaction announceAboutToCommit.
 	aTransaction basicCommit.
+	self announceEndOfCommitOf: aTransaction.
 	aTransaction needsCommit ifTrue: [ 
 		soil checkpoint ].
 	aTransaction continue
@@ -95,7 +109,9 @@ SoilTransactionManager >> commitAndContinueTransaction: aTransaction [
 { #category : #'commit/abort' }
 SoilTransactionManager >> commitTransaction: aTransaction [ 	
 	| modified |
+	aTransaction announceAboutToCommit.
 	aTransaction basicCommit.
+	self announceEndOfCommitOf: aTransaction.
 	modified := aTransaction needsCommit .
 	aTransaction basicAbort.
 	self removeTransaction: aTransaction.
