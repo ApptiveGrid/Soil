@@ -280,7 +280,16 @@ SoilIndexIterator >> findPageFor: indexKey [
 
 { #category : #private }
 SoilIndexIterator >> findPageFor: indexKey value: anObject [
-	^ self subclassResponsibility
+	"Position on the item indexKey -> anObject: answer the page holding it and leave
+	currentPageIndex on the item, or 0 when the index does not hold it. Duplicates of
+	indexKey can spread over the pages before the one #findPageFor: stops at, so we walk
+	back until the item turns up or we reach the header page"
+	| page itemIndex |
+	page := self findPageFor: indexKey.
+	[ (itemIndex := page itemIndexForKey: indexKey value: anObject) > 0 or: [ page isHeaderPage ] ]
+		whileFalse: [ page := page previousPageIn: index ].
+	currentPageIndex := itemIndex.
+	^ currentPage := page
 ]
 
 { #category : #accessing }
@@ -640,13 +649,9 @@ SoilIndexIterator >> removeKey: key value: value ifAbsent: aBlock [
 	| indexKey item oldValue |
 	indexKey := index indexKey: key.
 	"We search for the data page for the key to update the value with a removed ID
-	and return the prior value just like #at: would do"
+	and return the prior value just like #at: would do. #findPageFor:value: leaves
+	currentPageIndex on the item, or 0 if it is absent"
 	self findPageFor: indexKey value: value.
-	
-	self flag: #todo.
-	"this is a hack to be able to find the first occurrence but in a 
-	very inefficient way"
-	currentPageIndex := currentPage itemIndexForKey: indexKey value: value. 
 	currentKey := (currentPage items at: currentPageIndex ifAbsent: [ ^ aBlock value ]) key. 
 	
 	item :=  self restoreItem: (currentPage itemAtIndex: currentPageIndex).
