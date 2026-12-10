@@ -94,6 +94,19 @@ SoilTransactionObserverTest >> testAFailingObserverStopsNeitherTheCommitNorTheOt
 ]
 
 { #category : #tests }
+SoilTransactionObserverTest >> testARefusalAfterTheCommitIsOnlySaid [
+	| tx |
+	observer on: #committed: do: [ :transaction | SoilCommitRefused new signal: 'too late' ].
+	tx := self newObservedTransaction.
+	tx root: SoilTestGraphRoot new.
+	tx commit.
+	self assert: observer received equals: #( #aboutToCommit: #committed: ).
+	tx := soil newTransaction.
+	self assert: tx root notNil.
+	tx abort
+]
+
+{ #category : #tests }
 SoilTransactionObserverTest >> testARemovedObserverIsNotTold [
 	| tx |
 	tx := self newObservedTransaction.
@@ -130,6 +143,30 @@ SoilTransactionObserverTest >> testAnObserverAddedTwiceIsToldOnce [
 	tx addObserver: observer.
 	tx abort.
 	self assert: observer received equals: #( #aborted: )
+]
+
+{ #category : #tests }
+SoilTransactionObserverTest >> testAnObserverThatRefusesTheCommitStopsIt [
+	"nothing is written, the transaction is not aborted, and who comes after the one that
+	refused is not told"
+	| tx second |
+	tx := soil newTransaction.
+	tx root: (SoilTestGraphRoot new nested: 1; yourself).
+	tx commit.
+	second := SoilRecordingTransactionObserver new.
+	observer on: #aboutToCommit: do: [ :transaction | SoilCommitRefused new signal: 'not this one' ].
+	tx := self newObservedTransaction.
+	tx addObserver: second.
+	tx root nested: 2.
+	tx markDirty: tx root.
+	self should: [ tx commit ] raise: SoilCommitRefused.
+	self deny: tx isAborted.
+	tx abort.
+	self assert: observer received equals: #( #aboutToCommit: #aborted: ).
+	self assert: second received equals: #( #aborted: ).
+	tx := soil newTransaction.
+	self assert: tx root nested equals: 1.
+	tx abort
 ]
 
 { #category : #tests }
