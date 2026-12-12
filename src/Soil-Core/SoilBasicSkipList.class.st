@@ -22,16 +22,16 @@ SoilBasicSkipList >> basicRemoveKey: key ifAbsent: aBlock [
 	"Warning: Low level remove. If the page is empty after, the index will not work anymore, as we need minimal one key for search to work.
 	Caller has to remove the empty page!"
 	
-	| page index |
+	| iterator index |
 	self hasUniqueKeys ifFalse: [ ^ self removeKeyAll: key ifAbsent: aBlock ].
 	
-	page := self newIterator 
-		find: key;
-		currentPage.
-	^ ((index := page indexOfKey: (self indexKey: key)) > 0)
+	"#find: leaves the iterator on the page key belongs to, with currentPageIndex on key
+	or 0 if the page does not hold it"
+	iterator := self newIterator find: key; yourself.
+	^ ((index := iterator currentPageIndex) > 0)
 		ifTrue: [ 
 			self decreaseSize.
-			(page itemRemoveIndex: index) value ]
+			(iterator currentPage itemRemoveIndex: index) value ]
 		ifFalse: [ aBlock value ]
 ]
 
