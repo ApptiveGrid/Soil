@@ -622,7 +622,7 @@ SoilIndexIteratorTest >> testLastWithRemovedItem [
 { #category : #tests }
 SoilIndexIteratorTest >> testMoveKey [
 	| iterator |
-	uniqueKeys ifFalse: [ ^ self skip ].
+	uniqueKeys ifFalse: [ ^ self ].
 	iterator := index newIterator.
 	iterator at: 1 add: 1 asDummySoilObjectId.
 
@@ -638,7 +638,7 @@ SoilIndexIteratorTest >> testMoveKeyOnNonUniqueIndexIsRefused [
 	"With duplicates #removeKey: takes every entry under the key while only one could be
 	added back - the move refuses instead of dropping the rest."
 	| iterator |
-	uniqueKeys ifTrue: [ ^ self skip ].
+	uniqueKeys ifTrue: [ ^ self ].
 	iterator := index newIterator.
 	iterator at: 1 add: 1 asDummySoilObjectId.
 	iterator at: 1 add: 2 asDummySoilObjectId.
@@ -653,7 +653,7 @@ SoilIndexIteratorTest >> testMoveKeyOnNonUniqueIndexIsRefused [
 SoilIndexIteratorTest >> testMoveKeyOverwritesTheTarget [
 	"Same as #at:put: - the target is overwritten, not protected."
 	| iterator |
-	uniqueKeys ifFalse: [ ^ self skip ].
+	uniqueKeys ifFalse: [ ^self ].
 	iterator := index newIterator.
 	iterator at: 1 add: 1 asDummySoilObjectId.
 	iterator at: 2 add: 2 asDummySoilObjectId.

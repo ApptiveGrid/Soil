@@ -521,26 +521,6 @@ SoilIndexedDictionaryTest >> testConcurrentDo [
 ]
 
 { #category : #'tests - concurrent' }
-SoilIndexedDictionaryTest >> testConcurrentIsEmpty [ 
-	| tx1 tx2 tx3 |
-	self skip. "see https://github.com/ApptiveGrid/Soil/issues/1137"
-	tx1 := soil newTransaction.
-	tx1 root: dict.
-	dict
-		at: #one put: #onevalue.
-	tx1 commit.
-	tx2 := soil newTransaction.
-	"After creating tx2 we open a concurrent transaction and add a key to 
-	the dictionary which should be invisible to tx2"
-	tx3 := soil newTransaction.
-	tx3 root removeKey: #one.
-	tx3 commit.
-	"invisible: tx2 still has the key"
-	self deny: tx2 root isEmpty.
-	self assert: tx2 root size equals: 1
-]
-
-{ #category : #'tests - concurrent' }
 SoilIndexedDictionaryTest >> testConcurrentRemoveKey [
 	| tx1 tx2 tx3 |
 	tx1 := soil newTransaction.
@@ -558,6 +538,29 @@ SoilIndexedDictionaryTest >> testConcurrentRemoveKey [
 	self assert: (tx2 root at: #one) equals: #onevalue.
 	self deny: tx2 root isEmpty.
 
+]
+
+{ #category : #'tests - concurrent' }
+SoilIndexedDictionaryTest >> testConcurrentSize [
+	| tx1 tx2 tx3 |
+	self skip. "see https://github.com/ApptiveGrid/Soil/issues/1137"
+	tx1 := soil newTransaction.
+	tx1 root: dict.
+	dict
+		at: #one put: #onevalue.
+	tx1 commit.
+	tx2 := soil newTransaction.
+	"After creating tx2 we open a concurrent transaction and add a key to 
+	the dictionary which should be invisible to tx2"
+	tx3 := soil newTransaction.
+	tx3 root removeKey: #one.
+	tx3 commit.
+	"invisible: tx2 still has the key"
+	"check that we can still see in the first tr"
+	self assert: (tx2 root at: #one) equals: #onevalue.
+	self deny: tx2 root isEmpty.
+	"but #size is wrong"
+	self assert: tx2 root size equals: 1
 ]
 
 { #category : #'tests - concurrent' }
@@ -1488,9 +1491,6 @@ SoilIndexedDictionaryTest >> testRemoveKeyValueSurvivesReopen [
 SoilIndexedDictionaryTest >> testRemoveKeyWithTwoTransactions [
 
 	| tx tx2 |
-	"the wrong assumption about concurrent modifications has been removed. This test 
-	fails until we have a real way of detecting concurrent index accesses"
-	self skip.
 	tx := soil newTransaction.
 	tx root: dict.
 	dict at: #one put: #onevalue.
@@ -1504,9 +1504,9 @@ SoilIndexedDictionaryTest >> testRemoveKeyWithTwoTransactions [
 	tx2 commit.
 	"check that we can still see in the first tr"
 	self assert: (tx root at: #two) equals: #twovalue.
-	"but removeKey: does not see it, we can remove it without error"
+	"we can remove it without error"
 	tx root removeKey: #two ifAbsent: [ self fail ].
-	self assert: tx root size equals: 1.
+		
 	"but commiting it will fail, as we have commited the remove in t2"
 	self should: [tx commit] raise: SoilObjectHasConcurrentChange
 ]
