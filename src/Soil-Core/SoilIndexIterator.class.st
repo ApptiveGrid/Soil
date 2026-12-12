@@ -130,12 +130,11 @@ SoilIndexIterator >> basicNextKeyCloseTo: key [
 	| indexKey pageForKey |
 	indexKey := index indexKey: key.
 	self findPageFor: indexKey.
-	currentKey := currentPage keyOrClosestAfter: indexKey.
-	currentKey ifNotNil: [ 
-		currentPageIndex := currentPage indexOfKey: currentKey.
-		^ currentKey ].
+	currentPageIndex := currentPage indexOfKeyOrClosestAfter: indexKey.
+	currentPageIndex > 0 ifTrue: [ 
+		^ currentKey := (currentPage itemAtIndex: currentPageIndex) key ].
 	"No key of this page comes at or after key. That does not mean the index has none:
-	#keyOrClosestAfter: looks at a single page while #findPageFor: stops at the page key
+	#indexOfKeyOrClosestAfter: looks at a single page while #findPageFor: stops at the page key
 	would belong to, and key can land in the gap between that page and the one after it.
 	So we look on, and the first item we meet is the entry key asked for."
 	pageForKey := currentPage.
@@ -200,6 +199,12 @@ SoilIndexIterator >> currentPage [
 SoilIndexIterator >> currentPage: anObject [
 
 	currentPage := anObject
+]
+
+{ #category : #accessing }
+SoilIndexIterator >> currentPageIndex [
+
+	^ currentPageIndex
 ]
 
 { #category : #enumerating }

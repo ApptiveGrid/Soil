@@ -164,6 +164,19 @@ SoilIndexItemsPage >> indexOfKey: anInteger [
 		ifNone: [ 0 ]
 ]
 
+{ #category : #accessing }
+SoilIndexItemsPage >> indexOfKeyOrClosestAfter: key [ 
+	"Answer the index of key in this page if present, else of the first key that comes
+	after it, or 0 when no key of this page comes at or after key. This is useful if we
+	enter the list at an unknown point"
+	items isEmpty ifTrue: [ ^ 0 ].
+	self lastKey < key ifTrue: [ ^ 0 ].
+	^ items 
+		findBinaryIndex: [ :each | key - each key ] 
+		do: [ :found | found ] 
+		ifNone: [ :before :after | after min: items size ]
+]
+
 { #category : #initialization }
 SoilIndexItemsPage >> initialize [
 	super initialize.
@@ -335,20 +348,6 @@ SoilIndexItemsPage >> itemRemoveIndex: anInteger [
 { #category : #accessing }
 SoilIndexItemsPage >> items [
 	^ items
-]
-
-{ #category : #accessing }
-SoilIndexItemsPage >> keyOrClosestAfter: key [ 
-	"find the closest key in this page. This returns the exact key if 
-	present or the key that comes after. Else returns nil. This is useful if we enter the
-	list at an unknown point"
-	items isEmpty ifTrue: [ ^ nil ].
-	self lastKey < key ifTrue: [ ^ nil ].
-	^ items 
-		findBinaryIndex: [ :each | key - each key ] 
-		do: [ :e | (items at: e) key] 
-		ifNone: [ :a :b | 
-			(items at: (b min: items size)) key ]
 ]
 
 { #category : #accessing }
