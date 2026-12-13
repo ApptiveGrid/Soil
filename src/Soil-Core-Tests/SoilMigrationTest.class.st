@@ -170,7 +170,7 @@ SoilMigrationTest >> testMaterializingObjectRenamedClassPharo12 [
 	
 	"alternative way to support class renames using a Pharo12 feature"
 	
-	SystemVersion current major <12 ifTrue: [ self ].
+	SystemVersion current major <12 ifTrue: [ ^ self ].
 	
 	object := self createMigrationClassFixedLayout new.
 	self deny: object class isVariable.
