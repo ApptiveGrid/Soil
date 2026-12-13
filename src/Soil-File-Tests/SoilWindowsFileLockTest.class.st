@@ -1,22 +1,21 @@
 Class {
-	#name : 'SoilWindowsFileLockTest',
-	#superclass : 'TestCase',
+	#name : #SoilWindowsFileLockTest,
+	#superclass : #TestCase,
 	#instVars : [
 		'testFile',
 		'stream'
 	],
-	#category : 'Soil-File-Tests',
-	#package : 'Soil-File-Tests'
+	#category : #'Soil-File-Tests'
 }
 
-{ #category : 'running' }
+{ #category : #running }
 SoilWindowsFileLockTest >> setUp [
 	super setUp.
 	testFile := 'soil-winlock-test.tmp' asFileReference.
 	testFile ensureDelete
 ]
 
-{ #category : 'running' }
+{ #category : #running }
 SoilWindowsFileLockTest >> tearDown [
 	stream ifNotNil: [
 		[ stream close ] on: Error do: [ :ex | "ignore close errors" ] ].
@@ -25,11 +24,11 @@ SoilWindowsFileLockTest >> tearDown [
 	super tearDown
 ]
 
-{ #category : 'tests' }
+{ #category : #tests }
 SoilWindowsFileLockTest >> testErrorDescriptions [
 	"Test error description helper method"
 
-	OSPlatform current isWindows ifFalse: [ ^ self skip ].
+	OSPlatform current isWindows ifFalse: [ ^ self ].
 
 	"Test known error codes"
 	self assert: (SoilWindowsFileLock errorDescription: 5) equals: 'Access denied'.
@@ -41,12 +40,12 @@ SoilWindowsFileLockTest >> testErrorDescriptions [
 	self assert: ((SoilWindowsFileLock errorDescription: 9999) includesSubstring: 'Unknown error')
 ]
 
-{ #category : 'tests' }
+{ #category : #tests }
 SoilWindowsFileLockTest >> testFlushFileBuffersDirect [
 	"Test FlushFileBuffers FFI call directly"
 
 	| result |
-	OSPlatform current isWindows ifFalse: [ ^ self skip ].
+	OSPlatform current isWindows ifFalse: [ ^ self ].
 
 	stream := testFile binaryWriteStream.
 	stream nextPutAll: 'Testing direct FlushFileBuffers call'.
@@ -59,11 +58,11 @@ SoilWindowsFileLockTest >> testFlushFileBuffersDirect [
 	self assert: result
 ]
 
-{ #category : 'tests' }
+{ #category : #tests }
 SoilWindowsFileLockTest >> testFsyncEntireFile [
 	"Test fsync on Windows using FlushFileBuffers"
 
-	OSPlatform current isWindows ifFalse: [ ^ self skip ].
+	OSPlatform current isWindows ifFalse: [ ^ self ].
 
 	stream := testFile binaryWriteStream.
 	stream nextPutAll: 'Testing fsync on Windows!'.
@@ -75,11 +74,11 @@ SoilWindowsFileLockTest >> testFsyncEntireFile [
 	stream close
 ]
 
-{ #category : 'tests' }
+{ #category : #tests }
 SoilWindowsFileLockTest >> testLockAndUnlockEntireFile [
 	"Test locking and unlocking the entire file (length = 0)"
 
-	OSPlatform current isWindows ifFalse: [ ^ self skip ].
+	OSPlatform current isWindows ifFalse: [ ^ self ].
 
 	stream := testFile binaryWriteStream.
 	stream nextPutAll: 'Hello, Windows file locking!'.
@@ -92,11 +91,11 @@ SoilWindowsFileLockTest >> testLockAndUnlockEntireFile [
 	self assert: (SoilWindowsFileLock unlock: stream fileStream fileHandle from: 0 length: 0)
 ]
 
-{ #category : 'tests' }
+{ #category : #tests }
 SoilWindowsFileLockTest >> testLockAndUnlockRange [
 	"Test locking and unlocking a specific byte range"
 
-	OSPlatform current isWindows ifFalse: [ ^ self skip ].
+	OSPlatform current isWindows ifFalse: [ ^ self ].
 
 	stream := testFile binaryWriteStream.
 	stream nextPutAll: 'Hello, Windows file locking!'.
@@ -109,11 +108,11 @@ SoilWindowsFileLockTest >> testLockAndUnlockRange [
 	self assert: (SoilWindowsFileLock unlock: stream fileStream fileHandle from: 7 length: 7)
 ]
 
-{ #category : 'tests' }
+{ #category : #tests }
 SoilWindowsFileLockTest >> testLockExclusive [
 	"Test exclusive lock"
 
-	OSPlatform current isWindows ifFalse: [ ^ self skip ].
+	OSPlatform current isWindows ifFalse: [ ^ self ].
 
 	stream := testFile binaryWriteStream.
 	stream nextPutAll: 'Test exclusive lock'.
@@ -126,11 +125,11 @@ SoilWindowsFileLockTest >> testLockExclusive [
 	self assert: (SoilWindowsFileLock unlock: stream fileStream fileHandle from: 0 length: 100)
 ]
 
-{ #category : 'tests' }
+{ #category : #tests }
 SoilWindowsFileLockTest >> testLockOrErrorSuccess [
 	"Test lockOrError with successful lock"
 
-	OSPlatform current isWindows ifFalse: [ ^ self skip ].
+	OSPlatform current isWindows ifFalse: [ ^ self ].
 
 	stream := testFile binaryWriteStream.
 	stream nextPutAll: 'Test lockOrError success'.
@@ -145,11 +144,11 @@ SoilWindowsFileLockTest >> testLockOrErrorSuccess [
 	SoilWindowsFileLock unlock: stream fileStream fileHandle from: 0 length: 100
 ]
 
-{ #category : 'tests' }
+{ #category : #tests }
 SoilWindowsFileLockTest >> testLockShared [
 	"Test shared lock"
 
-	OSPlatform current isWindows ifFalse: [ ^ self skip ].
+	OSPlatform current isWindows ifFalse: [ ^ self  ].
 
 	stream := testFile binaryWriteStream.
 	stream nextPutAll: 'Test shared lock'.
@@ -162,11 +161,11 @@ SoilWindowsFileLockTest >> testLockShared [
 	self assert: (SoilWindowsFileLock unlock: stream fileStream fileHandle from: 0 length: 100)
 ]
 
-{ #category : 'tests' }
+{ #category : #tests }
 SoilWindowsFileLockTest >> testMultipleLocks [
 	"Test locking multiple non-overlapping ranges"
 
-	OSPlatform current isWindows ifFalse: [ ^ self skip ].
+	OSPlatform current isWindows ifFalse: [ ^ self ].
 
 	stream := testFile binaryWriteStream.
 	stream nextPutAll: '0123456789ABCDEFGHIJ'.
@@ -183,12 +182,12 @@ SoilWindowsFileLockTest >> testMultipleLocks [
 	self assert: (SoilWindowsFileLock unlock: stream fileStream fileHandle from: 10 length: 10)
 ]
 
-{ #category : 'tests' }
+{ #category : #tests }
 SoilWindowsFileLockTest >> testWinOverlappedStructure [
 	"Test WinOverlapped structure initialization and field access"
 
 	| overlapped |
-	OSPlatform current isWindows ifFalse: [ ^ self skip ].
+	OSPlatform current isWindows ifFalse: [ ^ self ].
 
 	overlapped := SoilWinOverlappedStruct new.
 
