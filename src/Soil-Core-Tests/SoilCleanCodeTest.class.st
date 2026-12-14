@@ -252,11 +252,9 @@ SoilCleanCodeTest >> testNoUnusedClasses [
 	"Fail if there are Classes that are not used. They should either be tested or deleted.
 	(check how to override #isUsed for cases where classes are discovered reflectively)"
 	| found  knownviolations |
-	"As this is not critical, we skip this test. If you are want to cleanup, just run it!"
-	self skip.
 	found := self packageToCheck definedClasses reject: [ :class | class isUsed]. 
 	
-	knownviolations := #(SoilSkipListDictionary SoilBTreeDictionary).
+	knownviolations := #(SoilSkipListDictionary SoilBTreeDictionary SoilObjectVisitor SoilJournalConverter).
 	found := found reject: [:class | knownviolations includes: class name  ].
 	
 	self 
