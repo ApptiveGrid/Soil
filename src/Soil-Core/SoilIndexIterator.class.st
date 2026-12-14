@@ -619,9 +619,6 @@ SoilIndexIterator >> removeKey: key ifAbsent: aBlock [
 	and return the prior value just like #at: would do"
 	self findPageFor: indexKey.
 
-	self flag: #todo.
-	"this is a hack to be able to find the first occurrence but in a 
-	very inefficient way"
 	currentPageIndex := currentPage indexOfKey: indexKey.
 	currentKey := (currentPage items at: currentPageIndex ifAbsent: [ ^ aBlock value ]) key. 
 	

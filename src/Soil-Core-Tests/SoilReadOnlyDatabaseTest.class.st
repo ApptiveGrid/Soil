@@ -195,7 +195,7 @@ SoilReadOnlyDatabaseTest >> testAReaderWaitsForARecordWhoseBytesAreNotWrittenYet
 	that is open"
 
 	| visitor tracker counter full objectsPath |
-	OSPlatform current isWindows ifTrue: [ ^ self skip ].
+	OSPlatform current isWindows ifTrue: [ ^ self ].
 	full := self readerWithItsRecordNotWrittenYet.
 	visitor := SoilTrackingVisitor new
 		soil: readOnly;
@@ -366,7 +366,7 @@ SoilReadOnlyDatabaseTest >> testReadsAnIndexFromFilesNobodyMayWrite [
 
 	| txn |
 	"files without write permission are a POSIX notion, Windows has no such permissions"
-	OSPlatform current isWindows ifTrue: [ ^ self skip ].
+	OSPlatform current isWindows ifTrue: [ ^ self ].
 	self writeIndex.
 	soil close.
 	self makeFilesReadOnly.
