@@ -18,9 +18,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        pharoversion: [ Pharo64-14, Pharo64-13, Pharo64-12, Pharo64-11 ]
+        pharoversion: [ Pharo-15, Pharo64-14, Pharo64-13, Pharo64-12, Pharo64-11 ]
         include:
-          - pharoversion: Pharo64-14
+          - pharoversion: Pharo64-15
             allow-failure: true
     name: ${{ matrix.pharoversion }}-ubuntu-latest
     runs-on: ubuntu-latest
@@ -42,7 +42,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        pharoversion: [ Pharo64-14, Pharo64-13, Pharo64-12, Pharo64-11 ]
+        pharoversion: [ Pharo64-15, Pharo64-14, Pharo64-13, Pharo64-12, Pharo64-11 ]
     name: ${{ matrix.pharoversion }}-windows-latest
     runs-on: windows-latest
     # Windows is not green yet - the file handling work is still in
