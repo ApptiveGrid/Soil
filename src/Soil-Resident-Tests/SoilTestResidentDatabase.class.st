@@ -37,6 +37,11 @@ SoilTestResidentDatabase >> addResidentDescription: aDescription [
 	^ aDescription
 ]
 
+{ #category : #logging }
+SoilTestResidentDatabase >> emit: aString [
+	reported add: aString
+]
+
 { #category : #residents }
 SoilTestResidentDatabase >> ensureResidentRegistryIn: aTransaction [
 	"the registry is a cluster root of its own from the start, so named roots
@@ -48,11 +53,6 @@ SoilTestResidentDatabase >> ensureResidentRegistryIn: aTransaction [
 			aTransaction makeRoot: registry.
 			aTransaction root at: #residents put: registry.
 			registry ]
-]
-
-{ #category : #logging }
-SoilTestResidentDatabase >> emit: aString [
-	reported add: aString
 ]
 
 { #category : #initialization }

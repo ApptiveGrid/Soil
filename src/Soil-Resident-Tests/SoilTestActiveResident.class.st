@@ -33,6 +33,26 @@ SoilTestActiveResident >> cadence: aSymbol [
 	cadence := aSymbol
 ]
 
+{ #category : #accessing }
+SoilTestActiveResident >> currentWork [
+	^ currentWork
+]
+
+{ #category : #accessing }
+SoilTestActiveResident >> currentWork: aStringOrNil [
+	"what a resident with steps of different kinds would say about the step it is in"
+	currentWork := aStringOrNil
+]
+
+{ #category : #accessing }
+SoilTestActiveResident >> hangOnStep: aBoolean [
+	"the coming steps block inside the work unit until #releaseHangingStep. What
+	the existing SoilTestHangingResident does not give: that one is passive and
+	ignores the stop flag, which is the stop-timeout path. This is a live process
+	sitting in a step, which is the case a restart counter cannot see"
+	hangOnStep := aBoolean
+]
+
 { #category : #initialization }
 SoilTestActiveResident >> initialize [
 	super initialize.
@@ -92,6 +112,15 @@ SoilTestActiveResident >> prepareIn: aTransaction [
 	prepareCount := prepareCount + 1
 ]
 
+{ #category : #accessing }
+SoilTestActiveResident >> releaseHangingStep [
+	"lets the waiting step finish and takes the switch back out, so the next step
+	does not hang again. A test that made a step hang has to call me, or its
+	process is still in there when the test is over"
+	hangOnStep := false.
+	leaveHangingStep signal
+]
+
 { #category : #running }
 SoilTestActiveResident >> runStep [
 	"the signal is given in the ensure, so that a throwing step is observable too.
@@ -109,43 +138,6 @@ SoilTestActiveResident >> runStep [
 ]
 
 { #category : #accessing }
-SoilTestActiveResident >> currentWork [
-	^ currentWork
-]
-
-{ #category : #accessing }
-SoilTestActiveResident >> currentWork: aStringOrNil [
-	"what a resident with steps of different kinds would say about the step it is in"
-	currentWork := aStringOrNil
-]
-
-{ #category : #accessing }
-SoilTestActiveResident >> hangOnStep: aBoolean [
-	"the coming steps block inside the work unit until #releaseHangingStep. What
-	the existing SoilTestHangingResident does not give: that one is passive and
-	ignores the stop flag, which is the stop-timeout path. This is a live process
-	sitting in a step, which is the case a restart counter cannot see"
-	hangOnStep := aBoolean
-]
-
-{ #category : #accessing }
-SoilTestActiveResident >> releaseHangingStep [
-	"lets the waiting step finish and takes the switch back out, so the next step
-	does not hang again. A test that made a step hang has to call me, or its
-	process is still in there when the test is over"
-	hangOnStep := false.
-	leaveHangingStep signal
-]
-
-{ #category : #waiting }
-SoilTestActiveResident >> waitForHangingStepWithin: aDuration [
-	"answers whether the step got as far as hanging, so a test synchronises on
-	being inside a work unit the way #waitForStepWithin: synchronises on one
-	being over"
-	^ self wait: inHangingStep upTo: aDuration
-]
-
-{ #category : #accessing }
 SoilTestActiveResident >> runStrategyClass [
 	cadence = #coalescing ifTrue: [ ^ SoilCoalescingRunStrategy ].
 	cadence = #interval ifTrue: [ ^ SoilIntervalRunStrategy ].
@@ -155,6 +147,14 @@ SoilTestActiveResident >> runStrategyClass [
 { #category : #accessing }
 SoilTestActiveResident >> throwOnStep: aBoolean [
 	throwOnStep := aBoolean
+]
+
+{ #category : #waiting }
+SoilTestActiveResident >> waitForHangingStepWithin: aDuration [
+	"answers whether the step got as far as hanging, so a test synchronises on
+	being inside a work unit the way #waitForStepWithin: synchronises on one
+	being over"
+	^ self wait: inHangingStep upTo: aDuration
 ]
 
 { #category : #waiting }

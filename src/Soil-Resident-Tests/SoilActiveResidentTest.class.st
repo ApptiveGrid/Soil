@@ -75,18 +75,20 @@ SoilActiveResidentTest >> tearDown [
 ]
 
 { #category : #tests }
-SoilActiveResidentTest >> testACoalescingWindowTurnsABurstIntoOneStep [
-	"the reason the run strategy exists: work that is triggered far more often than it
-	needs to be done must not cost one step per trigger"
-	| resident |
+SoilActiveResidentTest >> testACoalescingWindowIsCutShortByAStopRequest [
+	"the other half of the contract: a stop must not have to sit out the window,
+	or the embedder's stop timeout would have to exceed the longest window in the
+	system. An hour of window left, and the stop still comes back at once."
+	| resident started |
 	resident := self residentWith: [ :d |
-		d cadence: #coalescing; window: 200 milliSeconds ].
+		d cadence: #coalescing; window: 1 hour ].
 
-	5 timesRepeat: [ resident noteWork ].
+	resident noteWork.
+	[ resident runStrategy isInWindow ] whileFalse: [ 10 milliSeconds asDelay wait ].
 
-	self assert: (resident waitForStepWithin: 3 seconds).
-	self assert: resident stepCount equals: 1.
-	self deny: (resident waitForStepWithin: 300 milliSeconds)
+	started := DateAndTime now.
+	self assert: (self stopWithin: 5 seconds) isEmpty.
+	self assert: DateAndTime now - started < 5 seconds
 ]
 
 { #category : #tests }
@@ -113,61 +115,18 @@ SoilActiveResidentTest >> testACoalescingWindowIsNotCutShortByTheWorkItCollects 
 ]
 
 { #category : #tests }
-SoilActiveResidentTest >> testACoalescingWindowIsCutShortByAStopRequest [
-	"the other half of the contract: a stop must not have to sit out the window,
-	or the embedder's stop timeout would have to exceed the longest window in the
-	system. An hour of window left, and the stop still comes back at once."
-	| resident started |
-	resident := self residentWith: [ :d |
-		d cadence: #coalescing; window: 1 hour ].
-
-	resident noteWork.
-	[ resident runStrategy isInWindow ] whileFalse: [ 10 milliSeconds asDelay wait ].
-
-	started := DateAndTime now.
-	self assert: (self stopWithin: 5 seconds) isEmpty.
-	self assert: DateAndTime now - started < 5 seconds
-]
-
-{ #category : #tests }
-SoilActiveResidentTest >> testAThrowingStepIsCountedAndTheLoopSurvivesIt [
-	"a transient failure must not take a resident down; a permanent one shows up
-	as a climbing count rather than as silence"
+SoilActiveResidentTest >> testACoalescingWindowTurnsABurstIntoOneStep [
+	"the reason the run strategy exists: work that is triggered far more often than it
+	needs to be done must not cost one step per trigger"
 	| resident |
-	resident := self residentWith: [ :d | d cadence: #signal ].
-	resident throwOnStep: true.
+	resident := self residentWith: [ :d |
+		d cadence: #coalescing; window: 200 milliSeconds ].
 
-	resident noteWork.
+	5 timesRepeat: [ resident noteWork ].
+
 	self assert: (resident waitForStepWithin: 3 seconds).
-
-	self assert: resident stepErrorCount equals: 1.
-	self assert: resident lastStepError notNil.
-	self assert: resident hasRunningProcess.
-
-	resident throwOnStep: false.
-	resident noteWork.
-	self assert: (resident waitForStepWithin: 3 seconds).
-	self assert: resident stepCount equals: 2.
-	self assert: resident stepErrorCount equals: 1
-]
-
-{ #category : #tests }
-SoilActiveResidentTest >> testAnIntervalIsDueAtOnceAndNotAgainBeforeItElapsed [
-	"unit test on the run strategy, without a process: a freshly opened database
-	should not stay stale for a first interval, and afterwards the clock decides"
-	| strategy |
-	strategy := SoilIntervalRunStrategy new
-		resident: SoilTestActiveResident new;
-		interval: 10 minutes;
-		yourself.
-
-	self assert: strategy isDue.
-
-	strategy lastRun: DateAndTime now.
-	self deny: strategy isDue.
-
-	strategy lastRun: DateAndTime now - 11 minutes.
-	self assert: strategy isDue
+	self assert: resident stepCount equals: 1.
+	self deny: (resident waitForStepWithin: 300 milliSeconds)
 ]
 
 { #category : #tests }
@@ -218,6 +177,47 @@ SoilActiveResidentTest >> testAStopRequestedWhileTheGateIsHeldKeepsTheWaitingSte
 	supervisor := nil.
 	self assert: resident isStopped.
 	self assert: resident stepCount equals: 1
+]
+
+{ #category : #tests }
+SoilActiveResidentTest >> testAThrowingStepIsCountedAndTheLoopSurvivesIt [
+	"a transient failure must not take a resident down; a permanent one shows up
+	as a climbing count rather than as silence"
+	| resident |
+	resident := self residentWith: [ :d | d cadence: #signal ].
+	resident throwOnStep: true.
+
+	resident noteWork.
+	self assert: (resident waitForStepWithin: 3 seconds).
+
+	self assert: resident stepErrorCount equals: 1.
+	self assert: resident lastStepError notNil.
+	self assert: resident hasRunningProcess.
+
+	resident throwOnStep: false.
+	resident noteWork.
+	self assert: (resident waitForStepWithin: 3 seconds).
+	self assert: resident stepCount equals: 2.
+	self assert: resident stepErrorCount equals: 1
+]
+
+{ #category : #tests }
+SoilActiveResidentTest >> testAnIntervalIsDueAtOnceAndNotAgainBeforeItElapsed [
+	"unit test on the run strategy, without a process: a freshly opened database
+	should not stay stale for a first interval, and afterwards the clock decides"
+	| strategy |
+	strategy := SoilIntervalRunStrategy new
+		resident: SoilTestActiveResident new;
+		interval: 10 minutes;
+		yourself.
+
+	self assert: strategy isDue.
+
+	strategy lastRun: DateAndTime now.
+	self deny: strategy isDue.
+
+	strategy lastRun: DateAndTime now - 11 minutes.
+	self assert: strategy isDue
 ]
 
 { #category : #tests }

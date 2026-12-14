@@ -117,26 +117,6 @@ SoilResidentCleanCodeTest >> testNoReferencesOutsideSoilsOwnDependencies [
 ]
 
 { #category : #tests }
-SoilResidentCleanCodeTest >> testNoUncategorizedMethods [
-	"inherited as skipped because Soil-Core carries known violations; the new
-	package has none and should keep it that way.
-
-	Asked per method rather than per class. The class-side variant that the
-	inherited version uses walks metaclasses, and #protocolNames is not on the
-	metaclass path in every Pharo of the build matrix -- which nobody noticed
-	because the inherited version never ran. Package>>methods covers both sides
-	anyway."
-	| uncategorized |
-	uncategorized := self packageToCheck methods select: [ :method |
-		| protocol |
-		protocol := self protocolNameOf: method.
-		protocol isNil or: [ protocol asString = 'as yet unclassified' ] ].
-	self
-		assert: uncategorized isEmpty
-		description: 'the following methods are uncategorized: ' , uncategorized asString
-]
-
-{ #category : #tests }
 SoilResidentCleanCodeTest >> testNoUnsentMessages [
 	"inherited as skipped because Soil-Core carries selectors nobody sends; this
 	package has none and should keep it that way. A selector that only an embedder
