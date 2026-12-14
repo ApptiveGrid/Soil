@@ -17,45 +17,6 @@ SoilResidentTest >> addResident: aDescription [
 	^ soil addResidentDescription: aDescription
 ]
 
-{ #category : #accessing }
-SoilResidentTest >> path [
-	^ 'soil-resident-tests'
-]
-
-{ #category : #helpers }
-SoilResidentTest >> residentRegistryObjectId [
-	| txn |
-	txn := soil newTransaction.
-	^ [ txn objectIdOf: (soil residentRegistryIn: txn) ]
-		ensure: [ txn abort ]
-]
-
-{ #category : #helpers }
-SoilResidentTest >> restart: aSupervisor resident: aSymbol within: aDuration [
-	"like #stop:within:, the embedder's transaction stays reading and is discarded:
-	a resident reads its configuration in it and opens its own to write"
-	| txn |
-	txn := soil newTransaction.
-	^ [ aSupervisor restartResidentNamed: aSymbol in: txn timeout: aDuration ]
-		ensure: [ txn isAborted ifFalse: [ txn abort ] ]
-]
-
-{ #category : #helpers }
-SoilResidentTest >> switchOff: aBoolean residentNamed: aSymbol [
-	"the embedder's half of the switch: the flag is persisted, so writing it is a
-	transaction of its own that the caller commits. Soil never writes a description
-	itself, and applying it to a running resident is the separate #restart:"
-	| txn |
-	txn := soil newTransaction.
-	[ | description |
-	description := (soil residentRegistryIn: txn) descriptionNamed: aSymbol.
-	aBoolean
-		ifTrue: [ description disable ]
-		ifFalse: [ description enable ].
-	txn commit ]
-		ensure: [ txn isAborted ifFalse: [ txn abort ] ]
-]
-
 { #category : #helpers }
 SoilResidentTest >> loadedSupervisor [
 	"phase one only: every instance exists, none is started. Enough for a resident
@@ -65,6 +26,11 @@ SoilResidentTest >> loadedSupervisor [
 	txn := soil newTransaction.
 	[ supervisor loadFrom: txn ] ensure: [ txn abort ].
 	^ supervisor
+]
+
+{ #category : #accessing }
+SoilResidentTest >> path [
+	^ 'soil-resident-tests'
 ]
 
 { #category : #helpers }
@@ -86,12 +52,21 @@ SoilResidentTest >> replaceWorkspaceOf: aSymbol with: anObject asRoot: aBoolean 
 ]
 
 { #category : #helpers }
-SoilResidentTest >> workspaceIdOf: aResident [
-	"the object id of the workspace a resident reaches right now"
+SoilResidentTest >> residentRegistryObjectId [
 	| txn |
 	txn := soil newTransaction.
-	^ [ txn objectIdOf: (aResident workspaceIn: txn) ]
+	^ [ txn objectIdOf: (soil residentRegistryIn: txn) ]
 		ensure: [ txn abort ]
+]
+
+{ #category : #helpers }
+SoilResidentTest >> restart: aSupervisor resident: aSymbol within: aDuration [
+	"like #stop:within:, the embedder's transaction stays reading and is discarded:
+	a resident reads its configuration in it and opens its own to write"
+	| txn |
+	txn := soil newTransaction.
+	^ [ aSupervisor restartResidentNamed: aSymbol in: txn timeout: aDuration ]
+		ensure: [ txn isAborted ifFalse: [ txn abort ] ]
 ]
 
 { #category : #running }
@@ -127,12 +102,97 @@ SoilResidentTest >> stop: aSupervisor within: aDuration [
 		ensure: [ txn isAborted ifFalse: [ txn abort ] ]
 ]
 
+{ #category : #helpers }
+SoilResidentTest >> switchOff: aBoolean residentNamed: aSymbol [
+	"the embedder's half of the switch: the flag is persisted, so writing it is a
+	transaction of its own that the caller commits. Soil never writes a description
+	itself, and applying it to a running resident is the separate #restart:"
+	| txn |
+	txn := soil newTransaction.
+	[ | description |
+	description := (soil residentRegistryIn: txn) descriptionNamed: aSymbol.
+	aBoolean
+		ifTrue: [ description disable ]
+		ifFalse: [ description enable ].
+	txn commit ]
+		ensure: [ txn isAborted ifFalse: [ txn abort ] ]
+]
+
 { #category : #running }
 SoilResidentTest >> tearDown [
 	soil ifNotNil: [
 		soil close.
 		soil destroy ].
 	super tearDown
+]
+
+{ #category : #tests }
+SoilResidentTest >> testADescriptionHasAWorkspaceOnceItIsInitialized [
+	"an embedder that adds a resident to a database that already exists initializes
+	the description on its migration path, and asks this to do it only once"
+	| description txn |
+	description := SoilTestResidentDescription new.
+	self deny: description hasWorkspace.
+	self addResident: description.
+	txn := soil newTransaction.
+	[ self assert: ((soil residentRegistryIn: txn) descriptionNamed: #dummy) hasWorkspace ]
+		ensure: [ txn abort ]
+]
+
+{ #category : #tests }
+SoilResidentTest >> testADisabledDescriptionIsNotStarted [
+	"the point of a persisted flag: it is read before anybody starts, so a resident
+	that is switched off never runs a first work unit"
+	| supervisor resident |
+	self addResident: SoilTestActiveResidentDescription new.
+	self switchOff: true residentNamed: #active.
+	supervisor := self startedSupervisor.
+	resident := supervisor residentNamed: #active.
+
+	self assert: resident isDisabled.
+	self deny: resident isStarted.
+	self deny: resident hasRunningProcess.
+	self assert: resident prepareCount equals: 0.
+	self assert: (soil reportedMatching: 'resident active: disabled') size equals: 1.
+	self stop: supervisor within: 5 seconds
+]
+
+{ #category : #tests }
+SoilResidentTest >> testADisabledResidentIsIdleAndHasNoWork [
+	"otherwise a switched-off resident would keep the database from closing, which
+	is the opposite of what switching it off is for"
+	| supervisor resident |
+	self addResident: SoilTestActiveResidentDescription new.
+	self switchOff: true residentNamed: #active.
+	supervisor := self startedSupervisor.
+	resident := supervisor residentNamed: #active.
+	"even after somebody hands it work: it is not there to take it"
+	resident noteWork.
+
+	self assert: resident isIdle.
+	self deny: resident hasPendingWork.
+	self assert: supervisor isIdle.
+	self deny: supervisor hasPendingWork.
+	self stop: supervisor within: 5 seconds
+]
+
+{ #category : #tests }
+SoilResidentTest >> testALoadOfNoResidentsIsStillALoad [
+	"a database whose registry describes nothing is loaded, and nobody is in the supervisor.
+	Asking whether there are residents instead of whether they were loaded let it be loaded
+	again and again, and told an embedder that wanted to add one to a running database that
+	the others were not loaded yet"
+	| supervisor txn |
+	supervisor := soil newResidentSupervisor.
+	self deny: supervisor isLoaded.
+	txn := soil newTransaction.
+	[ supervisor loadFrom: txn.
+	self assert: supervisor isLoaded.
+	self deny: supervisor hasResidents.
+	self
+		should: [ supervisor loadFrom: txn ]
+		raise: SoilResidentsAlreadyLoaded ]
+		ensure: [ txn abort ]
 ]
 
 { #category : #tests }
@@ -172,6 +232,21 @@ SoilResidentTest >> testARestartReadsAChangedWorkspace [
 ]
 
 { #category : #tests }
+SoilResidentTest >> testASupervisorWithAResidentAddedButNotLoadedIsNotLoaded [
+	"what an embedder does when it adds an instance to a database whose residents are not
+	loaded yet: it is in the supervisor, and the others still have to be loaded"
+	| supervisor txn |
+	supervisor := soil newResidentSupervisor.
+	self addResident: SoilTestResidentDescription new.
+	txn := soil newTransaction.
+	[ (soil residentRegistryIn: txn) descriptionsDo: [ :each |
+		supervisor addResident: (each newInstanceIn: txn) ] ]
+		ensure: [ txn abort ].
+	self assert: supervisor hasResidents.
+	self deny: supervisor isLoaded
+]
+
+{ #category : #tests }
 SoilResidentTest >> testAWorkspaceWithoutAnIdOfItsOwnIsReachedThroughTheDescription [
 	"a workspace that lives inside the description's own cluster has no object id to
 	remember. The resident then goes the old way, through the description, and the
@@ -187,19 +262,6 @@ SoilResidentTest >> testAWorkspaceWithoutAnIdOfItsOwnIsReachedThroughTheDescript
 
 	txn := soil newTransaction.
 	[ self assert: (resident workspaceIn: txn) asArray equals: #( #inside ) ]
-		ensure: [ txn abort ]
-]
-
-{ #category : #tests }
-SoilResidentTest >> testADescriptionHasAWorkspaceOnceItIsInitialized [
-	"an embedder that adds a resident to a database that already exists initializes
-	the description on its migration path, and asks this to do it only once"
-	| description txn |
-	description := SoilTestResidentDescription new.
-	self deny: description hasWorkspace.
-	self addResident: description.
-	txn := soil newTransaction.
-	[ self assert: ((soil residentRegistryIn: txn) descriptionNamed: #dummy) hasWorkspace ]
 		ensure: [ txn abort ]
 ]
 
@@ -251,123 +313,6 @@ SoilResidentTest >> testDummyResidentBlocksAndReleasesIdle [
 	self waitUntil: [ resident stepCount = 1 ] within: 5 seconds.
 	self waitUntil: [ supervisor isIdle ] within: 1 second.
 	self deny: supervisor hasPendingWork.
-	self stop: supervisor within: 5 seconds
-]
-
-{ #category : #tests }
-SoilResidentTest >> testADisabledDescriptionIsNotStarted [
-	"the point of a persisted flag: it is read before anybody starts, so a resident
-	that is switched off never runs a first work unit"
-	| supervisor resident |
-	self addResident: SoilTestActiveResidentDescription new.
-	self switchOff: true residentNamed: #active.
-	supervisor := self startedSupervisor.
-	resident := supervisor residentNamed: #active.
-
-	self assert: resident isDisabled.
-	self deny: resident isStarted.
-	self deny: resident hasRunningProcess.
-	self assert: resident prepareCount equals: 0.
-	self assert: (soil reportedMatching: 'resident active: disabled') size equals: 1.
-	self stop: supervisor within: 5 seconds
-]
-
-{ #category : #tests }
-SoilResidentTest >> testADisabledResidentIsIdleAndHasNoWork [
-	"otherwise a switched-off resident would keep the database from closing, which
-	is the opposite of what switching it off is for"
-	| supervisor resident |
-	self addResident: SoilTestActiveResidentDescription new.
-	self switchOff: true residentNamed: #active.
-	supervisor := self startedSupervisor.
-	resident := supervisor residentNamed: #active.
-	"even after somebody hands it work: it is not there to take it"
-	resident noteWork.
-
-	self assert: resident isIdle.
-	self deny: resident hasPendingWork.
-	self assert: supervisor isIdle.
-	self deny: supervisor hasPendingWork.
-	self stop: supervisor within: 5 seconds
-]
-
-{ #category : #tests }
-SoilResidentTest >> testTheTickDoesNotStartADisabledResident [
-	"an active resident brings its own process back in its tick without asking what
-	state it is in. Without the guard the very next tick would start the loop of a
-	resident that never ran #prepareIn: - and would undo the switch while doing it"
-	| supervisor resident |
-	self addResident: SoilTestActiveResidentDescription new.
-	self switchOff: true residentNamed: #active.
-	supervisor := self startedSupervisor.
-	resident := supervisor residentNamed: #active.
-
-	supervisor tick.
-	supervisor tick.
-
-	self assert: resident isDisabled.
-	self deny: resident hasRunningProcess.
-	self assert: resident restartCount equals: 0.
-	self assert: resident prepareCount equals: 0.
-	self stop: supervisor within: 5 seconds
-]
-
-{ #category : #tests }
-SoilResidentTest >> testSwitchingOffAndRestartingStopsTheResident [
-	"the runtime half, in the direction that matters most: a resident that is
-	running now is off after the flag is written and the restart applies it"
-	| supervisor resident |
-	self addResident: SoilTestActiveResidentDescription new.
-	supervisor := self startedSupervisor.
-	resident := supervisor residentNamed: #active.
-	self assert: resident isStarted.
-
-	self switchOff: true residentNamed: #active.
-	self restart: supervisor resident: #active within: 5 seconds.
-
-	self assert: resident isDisabled.
-	self deny: resident hasRunningProcess.
-	"and it did not run another work unit on the way out"
-	self assert: resident prepareCount equals: 1.
-	self stop: supervisor within: 5 seconds
-]
-
-{ #category : #tests }
-SoilResidentTest >> testSwitchingOnAndRestartingStartsTheResident [
-	"the way back, through the same call - and #prepareIn: running is the observable
-	that it really started rather than just changed state"
-	| supervisor resident |
-	self addResident: SoilTestActiveResidentDescription new.
-	self switchOff: true residentNamed: #active.
-	supervisor := self startedSupervisor.
-	resident := supervisor residentNamed: #active.
-	self assert: resident isDisabled.
-
-	self switchOff: false residentNamed: #active.
-	self restart: supervisor resident: #active within: 5 seconds.
-
-	self assert: resident isStarted.
-	self deny: resident isOutOfService.
-	self assert: resident hasRunningProcess.
-	self assert: resident prepareCount equals: 1.
-	self stop: supervisor within: 5 seconds
-]
-
-{ #category : #tests }
-SoilResidentTest >> testRestartingLeavesADisabledResidentDisabled [
-	"a restart is the apply-the-configuration call, not a way past it: as long as
-	the flag stands, no caller can start what it switched off"
-	| supervisor resident |
-	self addResident: SoilTestActiveResidentDescription new.
-	self switchOff: true residentNamed: #active.
-	supervisor := self startedSupervisor.
-	resident := supervisor residentNamed: #active.
-
-	self restart: supervisor resident: #active within: 5 seconds.
-
-	self assert: resident isDisabled.
-	self deny: resident hasRunningProcess.
-	self assert: resident prepareCount equals: 0.
 	self stop: supervisor within: 5 seconds
 ]
 
@@ -480,40 +425,6 @@ SoilResidentTest >> testLoadingTwiceIsRefused [
 		ensure: [ txn abort ].
 	self assert: supervisor residents size equals: 1.
 	self stop: supervisor within: 5 seconds
-]
-
-{ #category : #tests }
-SoilResidentTest >> testALoadOfNoResidentsIsStillALoad [
-	"a database whose registry describes nothing is loaded, and nobody is in the supervisor.
-	Asking whether there are residents instead of whether they were loaded let it be loaded
-	again and again, and told an embedder that wanted to add one to a running database that
-	the others were not loaded yet"
-	| supervisor txn |
-	supervisor := soil newResidentSupervisor.
-	self deny: supervisor isLoaded.
-	txn := soil newTransaction.
-	[ supervisor loadFrom: txn.
-	self assert: supervisor isLoaded.
-	self deny: supervisor hasResidents.
-	self
-		should: [ supervisor loadFrom: txn ]
-		raise: SoilResidentsAlreadyLoaded ]
-		ensure: [ txn abort ]
-]
-
-{ #category : #tests }
-SoilResidentTest >> testASupervisorWithAResidentAddedButNotLoadedIsNotLoaded [
-	"what an embedder does when it adds an instance to a database whose residents are not
-	loaded yet: it is in the supervisor, and the others still have to be loaded"
-	| supervisor txn |
-	supervisor := soil newResidentSupervisor.
-	self addResident: SoilTestResidentDescription new.
-	txn := soil newTransaction.
-	[ (soil residentRegistryIn: txn) descriptionsDo: [ :each |
-		supervisor addResident: (each newInstanceIn: txn) ] ]
-		ensure: [ txn abort ].
-	self assert: supervisor hasResidents.
-	self deny: supervisor isLoaded
 ]
 
 { #category : #tests }
@@ -719,6 +630,24 @@ SoilResidentTest >> testRestartingClearsTheStopFlagSoWorkGoesOn [
 ]
 
 { #category : #tests }
+SoilResidentTest >> testRestartingLeavesADisabledResidentDisabled [
+	"a restart is the apply-the-configuration call, not a way past it: as long as
+	the flag stands, no caller can start what it switched off"
+	| supervisor resident |
+	self addResident: SoilTestActiveResidentDescription new.
+	self switchOff: true residentNamed: #active.
+	supervisor := self startedSupervisor.
+	resident := supervisor residentNamed: #active.
+
+	self restart: supervisor resident: #active within: 5 seconds.
+
+	self assert: resident isDisabled.
+	self deny: resident hasRunningProcess.
+	self assert: resident prepareCount equals: 0.
+	self stop: supervisor within: 5 seconds
+]
+
+{ #category : #tests }
 SoilResidentTest >> testRestartingReadsTheConfigurationAgain [
 	"what the whole call is for: #prepareIn: is where a resident reads its
 	description, so a second run of it is the observable that the new configuration
@@ -736,6 +665,61 @@ SoilResidentTest >> testRestartingReadsTheConfigurationAgain [
 	self assert: resident isStarted.
 	self assert: resident hasRunningProcess.
 	self stop: supervisor within: 5 seconds
+]
+
+{ #category : #tests }
+SoilResidentTest >> testStartingTheTickKeepsTheReportInterval [
+	"the embedder that handed the interval in is entitled to check that it arrived"
+	| supervisor |
+	self addResident: SoilTestResidentDescription new.
+	supervisor := self loadedSupervisor.
+	self assert: supervisor reportInterval isNil.
+	supervisor startTickEvery: 10 seconds reportEvery: 1 hour.
+	self assert: supervisor reportInterval equals: 1 hour.
+	supervisor stopTick
+]
+
+{ #category : #tests }
+SoilResidentTest >> testStartingTwiceStartsNothingTwice [
+	"a second start would give a resident that already has a process a second one"
+	| supervisor resident txn |
+	self addResident: SoilTestResidentDescription new.
+	supervisor := self startedSupervisor.
+	resident := supervisor residentNamed: #dummy.
+	self assert: resident startCount equals: 1.
+
+	txn := soil newTransaction.
+	[ supervisor startAllIn: txn tickEvery: 1 hour reportEvery: 1 hour ] ensure: [ txn abort ].
+	self assert: resident startCount equals: 1.
+	self stop: supervisor within: 5 seconds
+]
+
+{ #category : #tests }
+SoilResidentTest >> testStopAcknowledgedByCooperativeResident [
+	"the receipt, and that it arrives without the process having to be terminated"
+	| supervisor resident pending |
+	self addResident: SoilTestResidentDescription new.
+	supervisor := self startedSupervisor.
+	resident := supervisor residentNamed: #dummy.
+
+	pending := self stop: supervisor within: 5 seconds.
+	self assert: pending isEmpty.
+	self assert: resident isStopped
+]
+
+{ #category : #tests }
+SoilResidentTest >> testStopTickKeepsEnsureFromRevivingIt [
+	"otherwise the defensive restart would bring back the very tick the stop just
+	cleared away"
+	| supervisor |
+	self addResident: SoilTestResidentDescription new.
+	supervisor := self startedSupervisor.
+	supervisor startTickEvery: 10 seconds reportEvery: 1 hour.
+	self stop: supervisor within: 5 seconds.
+	self deny: supervisor tickProcessIsRunning.
+
+	supervisor ensureTickProcess.
+	self deny: supervisor tickProcessIsRunning
 ]
 
 { #category : #tests }
@@ -770,58 +754,65 @@ SoilResidentTest >> testStoppingOneResidentLeavesTheOthersRunning [
 ]
 
 { #category : #tests }
-SoilResidentTest >> testStartingTwiceStartsNothingTwice [
-	"a second start would give a resident that already has a process a second one"
-	| supervisor resident txn |
-	self addResident: SoilTestResidentDescription new.
+SoilResidentTest >> testSwitchingOffAndRestartingStopsTheResident [
+	"the runtime half, in the direction that matters most: a resident that is
+	running now is off after the flag is written and the restart applies it"
+	| supervisor resident |
+	self addResident: SoilTestActiveResidentDescription new.
 	supervisor := self startedSupervisor.
-	resident := supervisor residentNamed: #dummy.
-	self assert: resident startCount equals: 1.
+	resident := supervisor residentNamed: #active.
+	self assert: resident isStarted.
 
-	txn := soil newTransaction.
-	[ supervisor startAllIn: txn tickEvery: 1 hour reportEvery: 1 hour ] ensure: [ txn abort ].
-	self assert: resident startCount equals: 1.
+	self switchOff: true residentNamed: #active.
+	self restart: supervisor resident: #active within: 5 seconds.
+
+	self assert: resident isDisabled.
+	self deny: resident hasRunningProcess.
+	"and it did not run another work unit on the way out"
+	self assert: resident prepareCount equals: 1.
 	self stop: supervisor within: 5 seconds
 ]
 
 { #category : #tests }
-SoilResidentTest >> testStopAcknowledgedByCooperativeResident [
-	"the receipt, and that it arrives without the process having to be terminated"
-	| supervisor resident pending |
-	self addResident: SoilTestResidentDescription new.
+SoilResidentTest >> testSwitchingOnAndRestartingStartsTheResident [
+	"the way back, through the same call - and #prepareIn: running is the observable
+	that it really started rather than just changed state"
+	| supervisor resident |
+	self addResident: SoilTestActiveResidentDescription new.
+	self switchOff: true residentNamed: #active.
 	supervisor := self startedSupervisor.
-	resident := supervisor residentNamed: #dummy.
+	resident := supervisor residentNamed: #active.
+	self assert: resident isDisabled.
 
-	pending := self stop: supervisor within: 5 seconds.
-	self assert: pending isEmpty.
-	self assert: resident isStopped
+	self switchOff: false residentNamed: #active.
+	self restart: supervisor resident: #active within: 5 seconds.
+
+	self assert: resident isStarted.
+	self deny: resident isOutOfService.
+	self assert: resident hasRunningProcess.
+	self assert: resident prepareCount equals: 1.
+	self stop: supervisor within: 5 seconds
 ]
 
 { #category : #tests }
-SoilResidentTest >> testStartingTheTickKeepsTheReportInterval [
-	"the embedder that handed the interval in is entitled to check that it arrived"
-	| supervisor |
-	self addResident: SoilTestResidentDescription new.
-	supervisor := self loadedSupervisor.
-	self assert: supervisor reportInterval isNil.
-	supervisor startTickEvery: 10 seconds reportEvery: 1 hour.
-	self assert: supervisor reportInterval equals: 1 hour.
-	supervisor stopTick
-]
-
-{ #category : #tests }
-SoilResidentTest >> testStopTickKeepsEnsureFromRevivingIt [
-	"otherwise the defensive restart would bring back the very tick the stop just
-	cleared away"
-	| supervisor |
-	self addResident: SoilTestResidentDescription new.
+SoilResidentTest >> testTheTickDoesNotStartADisabledResident [
+	"an active resident brings its own process back in its tick without asking what
+	state it is in. Without the guard the very next tick would start the loop of a
+	resident that never ran #prepareIn: - and would undo the switch while doing it"
+	| supervisor resident |
+	self addResident: SoilTestActiveResidentDescription new.
+	self switchOff: true residentNamed: #active.
 	supervisor := self startedSupervisor.
-	supervisor startTickEvery: 10 seconds reportEvery: 1 hour.
-	self stop: supervisor within: 5 seconds.
-	self deny: supervisor tickProcessIsRunning.
+	resident := supervisor residentNamed: #active.
 
-	supervisor ensureTickProcess.
-	self deny: supervisor tickProcessIsRunning
+	supervisor tick.
+	supervisor tick.
+
+	self assert: resident isDisabled.
+	self deny: resident hasRunningProcess.
+	self assert: resident restartCount equals: 0.
+	self assert: resident prepareCount equals: 0.
+	self stop: supervisor within: 5 seconds
 ]
 
 { #category : #tests }
@@ -912,4 +903,13 @@ SoilResidentTest >> waitUntil: aBlock within: aDuration [
 	self
 		assert: aBlock value
 		description: 'condition was not met within ', aDuration asString
+]
+
+{ #category : #helpers }
+SoilResidentTest >> workspaceIdOf: aResident [
+	"the object id of the workspace a resident reaches right now"
+	| txn |
+	txn := soil newTransaction.
+	^ [ txn objectIdOf: (aResident workspaceIn: txn) ]
+		ensure: [ txn abort ]
 ]

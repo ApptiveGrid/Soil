@@ -55,17 +55,6 @@ SoilResidentDatabaseCycleTest >> stepsOf: aName [
 		ensure: [ txn abort ]
 ]
 
-{ #category : #helpers }
-SoilResidentDatabaseCycleTest >> workOnce: aSupervisor [
-	"one completed work unit of the dummy, so there is something in the workspace
-	that a later reopening can find"
-	| resident |
-	resident := aSupervisor residentNamed: #dummy.
-	resident triggerWork.
-	self waitUntil: [ resident stepCount = 1 ] within: 5 seconds.
-	^ resident
-]
-
 { #category : #tests }
 SoilResidentDatabaseCycleTest >> testAddingAResidentLeavesTheOnesAlreadyThereUntouched [
 	"the maintenance path must not disturb what is already in the database: the
@@ -167,4 +156,15 @@ SoilResidentDatabaseCycleTest >> testWorkSurvivesCloseAndReopenInTheWorkspaceNot
 	self workOnce: supervisor.
 	self assert: (self stepsOf: #dummy) equals: 2.
 	self stop: supervisor within: 5 seconds
+]
+
+{ #category : #helpers }
+SoilResidentDatabaseCycleTest >> workOnce: aSupervisor [
+	"one completed work unit of the dummy, so there is something in the workspace
+	that a later reopening can find"
+	| resident |
+	resident := aSupervisor residentNamed: #dummy.
+	resident triggerWork.
+	self waitUntil: [ resident stepCount = 1 ] within: 5 seconds.
+	^ resident
 ]

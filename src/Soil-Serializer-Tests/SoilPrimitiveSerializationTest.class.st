@@ -551,22 +551,6 @@ SoilPrimitiveSerializationTest >> testSerializationLargeIntegerTwice [
 ]
 
 { #category : #tests }
-SoilPrimitiveSerializationTest >> testSerializationODBPersistentDictionary [
-	| object serialized materialized |
-	self flag: #todo. 
-	"come up with a special class for this"
-	
-	"object :=  ODBPersistentDictionary new.
-	object at: #key put: 1.
-	serialized := SoilSerializer serializeToBytes: object.
-	self assert: serialized equals: #[0 0 1 0 0 0 83 1 18 3 107 101 121 51].
-	self assert: (serialized at: 7) equals: ODBPersistentDictionaryCode.
-
-	materialized := ODBDeserializer deserializeFromBytes: serialized.
-	self assert: materialized equals: object"
-]
-
-{ #category : #tests }
 SoilPrimitiveSerializationTest >> testSerializationOrderedCollection [
 	| object serialized materialized |
 	object := #(1 2 3 5) asOrderedCollection.

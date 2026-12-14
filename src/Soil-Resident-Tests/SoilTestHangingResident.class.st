@@ -40,6 +40,7 @@ SoilTestHangingResident >> terminateProcesses [
 	process ifNotNil: [ process terminate ].
 	self markStopped
 ]
+
 { #category : #running }
 SoilTestHangingResident >> tick [
 	tickCount := tickCount + 1
@@ -49,4 +50,3 @@ SoilTestHangingResident >> tick [
 SoilTestHangingResident >> tickCount [
 	^ tickCount
 ]
-
