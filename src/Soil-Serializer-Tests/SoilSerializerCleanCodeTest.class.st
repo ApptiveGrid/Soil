@@ -244,30 +244,13 @@ SoilSerializerCleanCodeTest >> testNoUnsentMessages [
 	"Fail if there are methods implemented whose selectors is not sent anywhere in Pharo.
 	Please add a test or remove the method!"
 
-	| found methods validExceptions |
-	"As this is not critical, we skip this test, same as SoilCleanCodeTest does. If you
-	want to clean up, just run it!"
-	self skip.
+	| found methods |
 	found := self packageToCheck allUnsentMessages.
 	methods := self packageToCheck methods select: [ :method | found includes: method selector ].
-	methods := methods reject: [:method | method hasPragmaNamed: #inspectorPresentationOrder:title:
-  ].
-  validExceptions := { }.
-	"No other exceptions beside the ones mentioned here should be allowed"
-	 SystemVersion current major = 11 ifTrue: [  
-		validExceptions := {
-		SoilMaterializer>>#nextCompiledBlock12: . 
-		SoilMaterializer>>#nextCompiledMethod12: }
-	]. 
-
-	methods := methods asOrderedCollection
-								removeAll: validExceptions;
-								yourself.
-
-	
+	methods := methods reject: [ :method | method hasPragmaNamed: #inspectorPresentationOrder:title: ].
 	self
 		assert: methods isEmpty
-		description: ('the following selectors are implemented, but never send', methods asString)
+		description: 'the following selectors are implemented, but never sent: ' , methods asString
 ]
 
 { #category : #tests }
