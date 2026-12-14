@@ -172,6 +172,9 @@ SoilMigrationTest >> testMaterializingObjectRenamedClassPharo12 [
 	
 	SystemVersion current major <12 ifTrue: [ ^ self ].
 	
+	"Changes have been done in Pharo14 and 15, to check"
+	SystemVersion current major >13 ifTrue: [ ^ self ].
+	
 	object := self createMigrationClassFixedLayout new.
 	self deny: object class isVariable.
 	tx := soil newTransaction.
