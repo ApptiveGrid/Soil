@@ -247,7 +247,6 @@ SoilSerializerCleanCodeTest >> testNoUnsentMessages [
 	| found methods validExceptions |
 	"As this is not critical, we skip this test, same as SoilCleanCodeTest does. If you
 	want to clean up, just run it!"
-	self skip.
 	found := self packageToCheck allUnsentMessages.
 	methods := self packageToCheck methods select: [ :method | found includes: method selector ].
 	methods := methods reject: [:method | method hasPragmaNamed: #inspectorPresentationOrder:title:
