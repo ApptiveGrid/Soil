@@ -20,6 +20,21 @@ SoilObjectTableTest >> testAdd [
 ]
 
 { #category : #tests }
+SoilObjectTableTest >> testAddNew [
+
+	| table hello |
+	table := SoilObjectTable new.
+	hello := 'Hello'.
+	self assert: (table addNew: hello) equals: 1.
+	self assert: (table addNew: #hello) equals: 2.
+	"an equal but not identical object is new"
+	self assert: (table addNew: hello copy) equals: 3.
+	self assert: (table identityIndexOf: hello) equals: 1.
+	self assert: (table add: #hello) equals: 2.
+	self assert: table size equals: 3
+]
+
+{ #category : #tests }
 SoilObjectTableTest >> testIdentityIndexOf [
 	| table |
 	table := SoilObjectTable new.

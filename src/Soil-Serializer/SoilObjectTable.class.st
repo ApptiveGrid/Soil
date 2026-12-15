@@ -27,6 +27,15 @@ SoilObjectTable >> add: anObject [
 ]
 
 { #category : #api }
+SoilObjectTable >> addNew: anObject [
+	"register anObject, which must not be in the table yet, and return its index.
+	For a caller that has just asked #identityIndexOf:, this saves the lookup #add: makes
+	to find out whether anObject is there already"
+
+	^ table at: anObject put: table size + 1
+]
+
+{ #category : #api }
 SoilObjectTable >> identityIndexOf: anObject [
 	 ^ table at: anObject ifAbsent: 0
 ]

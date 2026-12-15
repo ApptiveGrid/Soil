@@ -204,16 +204,17 @@ SoilSerializer >> registerIndex: anIndex [
 { #category : #registry }
 SoilSerializer >> registerObject: anObject ifAbsent: aBlock [
 	| index externalIndex |
-	objectIdTable isEmpty ifTrue: [
-		"the cluster root is serialized first so we put it in the object able
-		for later references. Above we checked for an empty object table so
-		later references to the cluster root will become an internal reference"
-		objectIdTable add: anObject.
-		^ aBlock value ].
+	"one lookup for an object seen before: it becomes an internal reference"
 	index := objectIdTable identityIndexOf: anObject.
 	(index > 0) ifTrue: [
 		self nextPutInternalReference: index.
 		^ self ].
+	objectIdTable isEmpty ifTrue: [
+		"the cluster root is serialized first so we put it in the object table
+		for later references. As the table was empty, later references to the
+		cluster root will become an internal reference"
+		objectIdTable addNew: anObject.
+		^ aBlock value ].
 	externalIndex := externalObjectRegistry
 		ifNotNil: [ externalObjectRegistry indexOfExternalReference: anObject ]
 		ifNil: [
@@ -226,7 +227,8 @@ SoilSerializer >> registerObject: anObject ifAbsent: aBlock [
 		ifTrue: [
 			self nextPutExternalReference: externalIndex ]
 		ifFalse: [
-			objectIdTable add: anObject.
+			"we know from the lookup above that anObject is not in the table"
+			objectIdTable addNew: anObject.
 			soil ifNotNil: [  
 				soil notificationHandler objectSerialized: anObject ].
 			aBlock value ]
