@@ -154,12 +154,11 @@ SoilNewClusterVersion >> referenceTo: anObjectId for: anObject [
 
 { #category : #serializing }
 SoilNewClusterVersion >> serializeObject [
-	bytes := ByteArray streamContents: [ :s |
-		transaction newSerializer 
-			stream: s;
-			externalObjectRegistry: self;
-			serialize: object ].
-	^ bytes
+
+	^ bytes := transaction newSerializer
+		           stream: (WriteStream on: (ByteArray new: 100));
+		           externalObjectRegistry: self;
+		           serialize: object
 ]
 
 { #category : #api }

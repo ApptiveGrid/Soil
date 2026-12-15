@@ -146,13 +146,8 @@ SoilBasicMaterializer >> nextString [
 
 { #category : #reading }
 SoilBasicMaterializer >> nextSymbol [
-	| bytes length |
-	length := self nextLengthEncodedInteger.
-	bytes := ByteArray new: length.
-	stream readInto: bytes startingAt: 1 count: length.
-	^ bytes asString asSymbol
-	
 
+	^ self basicNextString asSymbol
 ]
 
 { #category : #reading }

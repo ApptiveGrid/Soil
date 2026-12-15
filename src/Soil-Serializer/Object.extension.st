@@ -7,12 +7,13 @@ Object >> soilBasicSerialize: serializer [
 ]
 
 { #category : #'*Soil-Serializer' }
-Object >> soilBasicSerializeWithRegistry: aRegistry [
-	^ ByteArray streamContents: [:stream |
-		SoilSerializer new  
-			stream: stream ;
-			externalObjectRegistry: aRegistry;
-			serialize: self ]
+Object >> soilBasicSerializeOn: aWriteStream withRegistry: aRegistry [
+	"Write the receiver's graph to aWriteStream, collecting its behaviors in aRegistry"
+
+	SoilSerializer new
+		stream: aWriteStream;
+		externalObjectRegistry: aRegistry;
+		write: self
 ]
 
 { #category : #'*Soil-Serializer' }
@@ -58,9 +59,8 @@ Object >> soilSerializationReplacement [
 
 { #category : #'*Soil-Serializer' }
 Object >> soilSerialize [
-	^ ByteArray streamContents: [ :stream |
-		self soilSerializeOn: stream ]
-	
+
+	^ ByteArray streamContents: [ :stream | self soilSerializeOn: stream ]
 ]
 
 { #category : #'*Soil-Serializer' }
@@ -74,10 +74,14 @@ Object >> soilSerialize: aSoilSerializer [
 ]
 
 { #category : #'*Soil-Serializer' }
-Object >> soilSerializeOn: aStream [ 
-	| registry bytes |
+Object >> soilSerializeOn: aStream [
+	"The registry header must come first but is only known once the graph is written:
+	write the graph to a buffer and copy it from there, without taking its contents"
+
+	| registry body |
 	registry := SoilStandaloneObjectRegistry new.
-	bytes := self soilBasicSerializeWithRegistry: registry.
+	body := WriteStream on: (ByteArray new: 256).
+	self soilBasicSerializeOn: body withRegistry: registry.
 	registry writeOn: aStream.
-	aStream nextPutAll: bytes
+	aStream next: body position putAll: body originalContents startingAt: 1
 ]
