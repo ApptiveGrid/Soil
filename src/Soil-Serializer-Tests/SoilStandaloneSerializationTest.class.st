@@ -17,6 +17,20 @@ SoilStandaloneSerializationTest >> setUp [
 
 ]
 
+{ #category : #tests }
+SoilStandaloneSerializationTest >> testMaterializationUnknownTypeCode [
+
+	| bytes |
+	bytes := #( 1 2 ) soilSerialize copy.
+	"the second byte holds the type code of the array, 200 is not a type code"
+	bytes at: 2 put: 200.
+
+	self
+		should: [ bytes soilMaterialize ]
+		raise: Error
+		withExceptionDo: [ :error | self assert: error messageText equals: 'cannot find type code for 200' ]
+]
+
 { #category : #'tests-layouts' }
 SoilStandaloneSerializationTest >> testSerializationByteLayout [
 	| object serialized materialized |
