@@ -1,7 +1,11 @@
 "
-The basic materializer implements materializing for the subset of simple objects that the SoilBasicSerializer can write.
+I materialize the objects that SoilBasicSerializer writes: a tree of simple values.
 
-As there can be no cycles in the datastructure, it can materialize without recording the index of materialized objects. This makes the basic materializer much faster than the full materializer 
+#nextSoilObject reads one type code byte, looks up the class for it in TypeCodeMapping and asks that class to read the rest (#soilMaterialize:). The object then gets #soilMaterialized:, and I answer its #soilMaterializationReplacement.
+
+As the data has no shared objects and no cycles, I do not record the objects I read, and there are no references to resolve. This makes me much faster than SoilMaterializer, which extends me for full clusters.
+
+	SoilBasicMaterializer materializeFromBytes: (SoilBasicSerializer serializeToBytes: 42).
 "
 Class {
 	#name : #SoilBasicMaterializer,

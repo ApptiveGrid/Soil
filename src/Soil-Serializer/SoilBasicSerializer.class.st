@@ -1,7 +1,13 @@
 "
-The basic serializer implements serialization for a subset of simple objects.
+I serialize a tree of simple objects: nil, booleans, numbers, characters, strings, symbols, byte arrays, dates and times. See the nextPut* methods in the ""writing"" protocol for exactly what I can write.
 
-To know which classes are supported, see the nextPut* methods in the ""writing"" protocol.
+I do not track object identity. An object that is reached twice is written twice, and a cycle would never end, which is why I only handle values. In exchange I am fast, my output is compact, and I need nothing but a stream: no registry, no database. Soil uses me for plain values kept outside of a cluster, such as file header fields (SoilFileWithLayout).
+
+Writing uses double dispatch: I send #soilBasicSerialize: to the object, which calls back the matching nextPut* method, which writes the type code and then the data.
+
+	SoilBasicSerializer serializeToBytes: 42.
+
+SoilBasicMaterializer reads what I write. SoilSerializer extends me to write whole object graphs.
 "
 Class {
 	#name : #SoilBasicSerializer,

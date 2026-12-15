@@ -1,3 +1,18 @@
+"
+I materialize an object graph written by SoilSerializer. I extend SoilBasicMaterializer with collections, arbitrary objects, classes, compiled code and references.
+
+Identity. I add every non-immediate object to objects as I create it (#registerObject:), and before I read its contents, so an internal reference (an index into that list) can be resolved even within a cycle. The order has to match the order SoilSerializer wrote them in: when you add a reading method, register the object where the serializer added it to its table.
+
+The registry. An object of a user class starts with the index of a behavior description in my externalObjectRegistry (index 0 means a class). When the description is not the current one for its class, I note that the graph contains migrated objects (#clusterCanBeMigrated).
+
+I am used in two ways:
+
+Standalone, without a database. ByteArray>>#soilMaterialize reads the class names written by #soilSerialize into a SoilStandaloneObjectRegistry and then the graph. There are no external references to resolve, and I have no transaction and no soil.
+
+	(Array with: 1 with: 'two') soilSerialize soilMaterialize.
+
+In a Soil database. I read one cluster, created by SoilTransaction>>#newMaterializer, which sets the transaction and soil. The registry is the cluster version being read. An external reference is an index into its list of references: I answer a proxy for it from the transaction, so the other cluster is only read when it is used. I report each materialized object to soil's notification handler.
+"
 Class {
 	#name : #SoilMaterializer,
 	#superclass : #SoilBasicMaterializer,
