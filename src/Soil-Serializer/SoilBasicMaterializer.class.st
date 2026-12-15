@@ -124,13 +124,15 @@ SoilBasicMaterializer >> nextScaledDecimal: aClass [
 
 { #category : #reading }
 SoilBasicMaterializer >> nextSoilObject [ 
-	| byte object |
+	| byte handler object |
 
 	byte := self nextByte.
-	object := (TypeCodeMapping 
-		at: byte
-		ifAbsent: [ Error signal: 'cannot find type code for ', byte asString]) 
-	soilMaterialize: self.
+	"TypeCodeMapping covers the type codes 1 to 255, and slots without a type are nil.
+	A plain #at: with a nil check is cheaper than #at:ifAbsent:, and it also catches the
+	empty slots, which #at:ifAbsent: would answer as nil"
+	handler := byte > 0 ifTrue: [ TypeCodeMapping at: byte ].
+	handler ifNil: [ Error signal: 'cannot find type code for ', byte asString ].
+	object := handler soilMaterialize: self.
 	self materializedObject: object.
 	^ object soilMaterializationReplacement
 ]
