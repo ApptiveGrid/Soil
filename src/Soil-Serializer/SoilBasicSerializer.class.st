@@ -195,7 +195,15 @@ SoilBasicSerializer >> nextPutWideSymbol: aSymbol [
 
 { #category : #private }
 SoilBasicSerializer >> serialize: anObject [
-	anObject soilBasicSerialize: self.
-	stream flush.
+
+	self write: anObject.
 	^ stream contents
+]
+
+{ #category : #private }
+SoilBasicSerializer >> write: anObject [
+	"Write anObject to the stream without answering a copy of what was written"
+
+	anObject soilBasicSerialize: self.
+	stream flush
 ]

@@ -238,13 +238,13 @@ SoilGraphExporter >> serializeCluster: aCluster from: anObject [
 	"aCluster object is what the migration made of anObject. Writing anObject with the
 	migrated root in its place keeps what points back at anObject pointing at the root,
 	see SoilGraphExportSerializer"
-	^ ByteArray streamContents: [ :aStream |
-		(transaction newSerializer: self serializerClass)
-			migrations: classMigrations;
-			replace: anObject with: aCluster object;
-			stream: aStream;
-			externalObjectRegistry: aCluster;
-			serialize: anObject ]
+
+	^ (transaction newSerializer: self serializerClass)
+		  migrations: classMigrations;
+		  replace: anObject with: aCluster object;
+		  stream: (WriteStream on: (ByteArray new: 100));
+		  externalObjectRegistry: aCluster;
+		  serialize: anObject
 ]
 
 { #category : #accessing }

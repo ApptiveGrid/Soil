@@ -3,7 +3,8 @@ Extension { #name : #Class }
 { #category : #'*Soil-Serializer' }
 Class >> hasSoilTransientInstVars [
 	"does the hierarchy have any transient vars?"
-	^ self soilTransientInstVars notEmpty
+
+	^ self soilTransientInstVars isNotEmpty
 ]
 
 { #category : #'*Soil-Serializer' }

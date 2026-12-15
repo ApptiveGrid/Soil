@@ -253,16 +253,6 @@ SoilSerializer >> registerObject: anObject ifAbsent: aBlock [
 			aBlock value ]
 ]
 
-{ #category : #private }
-SoilSerializer >> serialize: anObject [
-	| objectToSerialize |
-	objectToSerialize := anObject soilSerializationReplacement.
-	clusterRoot := objectToSerialize.
-	clusterRoot soilSerialize: self.
-	stream flush.
-	^ stream contents
-]
-
 { #category : #public }
 SoilSerializer >> serializeBehaviorDescriptionFor: anObject [
 	| index |
@@ -300,4 +290,15 @@ SoilSerializer >> transaction [
 { #category : #accessing }
 SoilSerializer >> transaction: aSOTransaction [ 
 	transaction := aSOTransaction 
+]
+
+{ #category : #private }
+SoilSerializer >> write: anObject [
+	"Write anObject to the stream without answering a copy of what was written"
+
+	| objectToSerialize |
+	objectToSerialize := anObject soilSerializationReplacement.
+	clusterRoot := objectToSerialize.
+	clusterRoot soilSerialize: self.
+	stream flush
 ]
