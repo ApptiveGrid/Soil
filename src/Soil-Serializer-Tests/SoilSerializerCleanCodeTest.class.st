@@ -137,6 +137,18 @@ SoilSerializerCleanCodeTest >> testCodeCoverage [
 ]
 
 { #category : #tests }
+SoilSerializerCleanCodeTest >> testEveryClassHasAComment [
+	"a class whose reason to exist is not written down is the one that gets used
+	for the wrong thing"
+	| undocumented |
+	undocumented := self packageToCheck definedClasses
+		select: [ :each | each comment isNil or: [ each comment isEmpty ] ].
+	self
+		assert: undocumented isEmpty
+		description: 'the following classes have no comment: ' , undocumented asString
+]
+
+{ #category : #tests }
 SoilSerializerCleanCodeTest >> testNoDuplicatedMethodInHierarchy [
 	"There should be no methods in the hierachy that are already in a superclass"
 	

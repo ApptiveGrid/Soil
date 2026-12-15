@@ -1,3 +1,22 @@
+"
+I serialize an object graph: a root object and every object it reaches. I extend SoilBasicSerializer with collections, arbitrary objects, classes, compiled code and references.
+
+Identity. Objects come to me through #soilSerialize:, which asks me to register them (#registerObject:ifAbsent:) and only then writes them with #soilBasicSerialize:. I add each object to my objectIdTable the first time I write it. When I reach it again I write an internal reference (its index in that table), so shared objects and cycles survive. The root goes in first.
+
+The registry. My externalObjectRegistry knows the classes of what I write: an object of a user class starts with the index of its class's behavior description in the registry (#serializeBehaviorDescriptionFor:). The registry also decides which objects are not mine to write: those I write as external references, an index into its list of references, instead of embedding them.
+
+Every object, the root included, is written as its #soilSerializationReplacement (which return self by default).
+
+I am used in two ways:
+
+Standalone, without a database. #soilSerialize and #soilSerializeOn: write anObject with a SoilStandaloneObjectRegistry. That registry takes no external references, so the whole graph is embedded; its list of class names is written in front of my bytes, and ByteArray>>#soilMaterialize reads both back. I have no transaction and no soil then. As with most serializers, the classes are assumed to be the same when reading as when writing.
+
+	(Array with: 1 with: 'two') soilSerialize.
+
+In a Soil database. I write one cluster, created by SoilTransaction>>#newSerializer, which sets the transaction and soil. The registry is the cluster version being written: the roots of other clusters become external references, and a proxy that was never loaded is written as one too, without loading it (#nextPutProxy:). Behavior descriptions are versioned, so objects can be read after their class has changed. I report each serialized object to soil's notification handler. The class is configurable (Soil>>#serializerClass); SoilGraphExportSerializer is one variant.
+
+SoilMaterializer reads what I write.
+"
 Class {
 	#name : #SoilSerializer,
 	#superclass : #SoilBasicSerializer,
