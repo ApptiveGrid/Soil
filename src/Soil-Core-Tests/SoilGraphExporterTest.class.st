@@ -687,6 +687,67 @@ SoilGraphExporterTest >> testAnImportIntoTheSameDatabaseGivesTheIndexAnIdOfItsOw
 ]
 
 { #category : #tests }
+SoilGraphExporterTest >> testAnImportLeavesASegmentItGaveNoIdsAlone [
+	"what failed a space copy on production: a second Soil instance on the target's files
+	committed a class new to the target, which raised the meta segment's index on disk past
+	the value the first instance holds in memory. An import through the first instance that
+	brings no new class hands out no id in the meta segment, and writing the unchanged index
+	back made #validateLastObjectIndex: refuse it with SoilInvalidSegmentIndex"
+
+	| tx bytes exportTx other targetTx importer importedOid metaIndex |
+	tx := soil newTransaction.
+	tx root: (migrationClass new
+		instVarNamed: #one put: 1;
+		instVarNamed: #two put: 2;
+		instVarNamed: #three put: 3;
+		yourself).
+	tx commit.
+	exportTx := soil newTransaction.
+	bytes := ByteArray streamContents: [ :stream |
+		(SoilGraphExporter new
+			transaction: exportTx;
+			addObject: exportTx root;
+			yourself)
+				stream: stream;
+				export ].
+	exportTx abort.
+
+	"the target knows the class already, so the import brings nothing new to its meta segment"
+	targetSoil := Soil createOnPath: self targetPath.
+	tx := targetSoil newTransaction.
+	tx root: (migrationClass new
+		instVarNamed: #one put: 'native-one';
+		instVarNamed: #two put: 'native-two';
+		instVarNamed: #three put: 'native-three';
+		yourself).
+	tx commit.
+
+	other := Soil openOnPath: self targetPath.
+	[ tx := other newTransaction.
+	  tx root: (SoilTestNestedObject new label: #other; yourself).
+	  tx commit ]
+		ensure: [ other close ].
+	metaIndex := targetSoil objectRepository metaSegment lastObjectIndex.
+
+	targetTx := targetSoil newTransaction.
+	importer := SoilGraphImporter new
+		transaction: targetTx;
+		stream: bytes readStream;
+		yourself.
+	importer import.
+	importedOid := targetTx objectIdOf: importer importedObjects first.
+	targetTx commit.
+
+	self
+		assert: targetSoil objectRepository metaSegment lastObjectIndex
+		equals: metaIndex.
+	tx := targetSoil newTransaction.
+	self assert: ((tx objectWithId: importedOid) instVarNamed: #one) equals: 1.
+	self assert: ((tx objectWithId: importedOid) instVarNamed: #three) equals: 3.
+	tx abort
+]
+
+{ #category : #tests }
 SoilGraphExporterTest >> testAnImportedNextShapeIsNoBrokenVersionChain [
 	"in 69fdb5e3 the check took the chain of a description an import had extended for
 	broken, because the version before it carries the higher record version, and offered

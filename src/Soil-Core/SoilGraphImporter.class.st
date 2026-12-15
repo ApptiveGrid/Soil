@@ -12,7 +12,8 @@ Class {
 		'importedCollections',
 		'derivedIndexesImported',
 		'addedBehaviorNames',
-		'acceptsExportsFromOlderVersions'
+		'acceptsExportsFromOlderVersions',
+		'memoizedIndex'
 	],
 	#category : #'Soil-Core-Error'
 }
@@ -247,7 +248,8 @@ SoilGraphImporter >> memoizeSegmentIndexes [
 	counted-up values back at the end."
 	lastIndex := Array new: 2.
 	lastIndex at: 1 put: transaction objectRepository metaSegment lastObjectIndex.
-	lastIndex at: 2 put: (transaction objectRepository segmentAt: 1) lastObjectIndex
+	lastIndex at: 2 put: (transaction objectRepository segmentAt: 1) lastObjectIndex.
+	memoizedIndex := lastIndex copy
 ]
 
 { #category : #'instance creation' }
@@ -530,9 +532,20 @@ SoilGraphImporter >> undoBehaviorNamesAddedSoFar [
 SoilGraphImporter >> updateSegmentIndexes [
 	"the counterpart of #memoizeSegmentIndexes, and it runs only once every cluster is
 	written. Until then a failure leaves the bytes written so far orphaned: no segment
-	says those ids are taken, so the next allocation simply writes over them."
-	soil objectRepository metaSegment updateLastObjectIndex: (lastIndex at: 1).
-	soil objectRepository firstSegment updateLastObjectIndex: (lastIndex at: 2)
+	says those ids are taken, so the next allocation simply writes over them.
+
+	A segment the import handed out no id in is left alone. Its counted-up value is the
+	one read from disk, and writing that back asks the index to grow to where it already
+	stands. #updateLastObjectIndex: lets that pass only while the index file's value in
+	memory is as high as the one on disk; once another Soil instance on the same files
+	has raised the index, the memory value lags behind, the write goes through to
+	#validateLastObjectIndex:, and the import fails with SoilInvalidSegmentIndex although
+	it changed nothing there. An import that brings no class new to this database hands
+	out no id in the meta segment."
+	(lastIndex at: 1) > (memoizedIndex at: 1) ifTrue: [
+		soil objectRepository metaSegment updateLastObjectIndex: (lastIndex at: 1) ].
+	(lastIndex at: 2) > (memoizedIndex at: 2) ifTrue: [
+		soil objectRepository firstSegment updateLastObjectIndex: (lastIndex at: 2) ]
 ]
 
 { #category : #importing }
