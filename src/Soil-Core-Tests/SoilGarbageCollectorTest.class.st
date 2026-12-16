@@ -313,6 +313,56 @@ SoilGarbageCollectorTest >> testGarbageCollectLeavesNoCloneDirectory [
 ]
 
 { #category : #tests }
+SoilGarbageCollectorTest >> testGarbageCollectOnCachedSegmentKeepsRecordsConsistent [
+	"the collect swaps the files of a segment. The records its cache holds carry positions
+	of the old files, so after the collect a head read from the cache points into the new
+	file at a place where the object no longer is. The cache has to be filled before the
+	collect, and nothing is reopened after it"
+	| tx dead deadIndex kept reader |
+	soil objectRepository cacheSegmentAt: 1 upTo: 100000.
+	self assert: soil objectRepository firstSegment class equals: SoilCachedObjectSegment.
+	"the object that goes away comes first in the file, so the collect moves what follows"
+	dead := SoilTestNestedObject new label: #dead.
+	kept := SoilTestNestedObject new label: 1.
+	tx := soil newTransaction.
+	tx makeRoot: dead.
+	tx makeRoot: kept.
+	tx root: (Dictionary new at: #dead put: dead; at: #kept put: kept; yourself).
+	tx commit.
+	tx := soil newTransaction.
+	deadIndex := (tx objectIdOf: (tx root at: #dead)) index.
+	tx root removeKey: #dead.
+	tx markDirty: tx root.
+	tx commit.
+	"versions 2 to 4, each read after it is written; a reader stays at version 3"
+	2 to: 4 do: [ :number |
+		number = 4 ifTrue: [ reader := soil newTransaction ].
+		tx := soil newTransaction.
+		(tx root at: #kept) label: number.
+		tx markDirty: (tx root at: #kept).
+		tx commit.
+		tx := soil newTransaction.
+		self assert: (tx root at: #kept) label equals: number.
+		tx abort ].
+	"the removed object is still cached, the collect is going to drop it"
+	soil objectRepository firstSegment at: deadIndex.
+	[ soil garbageCollect.
+	  self 
+		should: [ soil objectRepository firstSegment at: deadIndex ] 
+		raise: SoilIndexOutOfRange.
+	  tx := soil newTransaction.
+	  [ self assert: (tx root at: #kept) label equals: 4 ] ensure: [ tx abort ].
+	  self assert: (reader root at: #kept) label equals: 3.
+	  tx := soil newTransaction.
+	  (tx root at: #kept) label: 5.
+	  tx markDirty: (tx root at: #kept).
+	  self shouldnt: [ tx commit ] raise: SoilObjectHasConcurrentChange.
+	  tx := soil newTransaction.
+	  [ self assert: (tx root at: #kept) label equals: 5 ] ensure: [ tx abort ] ]
+		ensure: [ reader abort ]
+]
+
+{ #category : #tests }
 SoilGarbageCollectorTest >> testGarbageCollectPreservesIndexedDictionary [
 	"indexes are carried verbatim; the indexed dictionary and its index-only-reachable
 	value must still resolve after the collect."
