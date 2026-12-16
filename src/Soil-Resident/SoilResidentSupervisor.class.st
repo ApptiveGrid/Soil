@@ -55,6 +55,48 @@ SoilResidentSupervisor >> addResident: aResident [
 			put: aResident ]
 ]
 
+{ #category : #logging }
+SoilResidentSupervisor >> durationString: aDuration [
+	<ignoreNotImplementedSelectors: #( humanReadablePrintString )>
+	"'30 minutes' rather than '0:00:30:00'. The whole worth of the line this goes
+	into is that somebody can read it, so the interval should read like one.
+
+	Version-tolerant for the same reason and in the same shape as
+	SoilActiveResident>>wait:upTo: and SoilResidentReportingTest>>entriesOf::
+	Soil builds on four Pharos and #humanReadablePrintString appears in none of
+	the rest of this codebase, so it is asked for rather than assumed. The
+	fallback is Duration's own printString, which is what the stop timeout has
+	always used."
+	^ (aDuration respondsTo: #humanReadablePrintString)
+		ifTrue: [ aDuration humanReadablePrintString ]
+		ifFalse: [ aDuration asString ]
+]
+
+{ #category : #logging }
+SoilResidentSupervisor >> emit: aString [
+	"through the database rather than emitting for myself: Soil>>emit: is the one
+	seam an embedder fills, and a resident line has no reason to need a second one.
+
+	Tolerates a missing database - a supervisor built without one is a unit test,
+	and a test has no business being stopped by a log line."
+	soil ifNotNil: [ :database | database emit: aString ]
+]
+
+{ #category : #accessing }
+SoilResidentSupervisor >> emitsEveryStep [
+	"whether the residents report every single work unit, and not only their state
+	changes and what a tick summarises. On by default because a resident that says
+	nothing between starting and stopping is exactly the silence this reporting
+	exists to end - but it is the one level whose volume scales with the work, so
+	an embedder under load can turn it down without touching code."
+	^ emitsEveryStep
+]
+
+{ #category : #accessing }
+SoilResidentSupervisor >> emitsEveryStep: aBoolean [
+	emitsEveryStep := aBoolean
+]
+
 { #category : #running }
 SoilResidentSupervisor >> ensureTickProcess [
 	"defensive: bring the tick back if its process was terminated. A process
@@ -110,7 +152,7 @@ SoilResidentSupervisor >> hasPendingWork [
 SoilResidentSupervisor >> hasResidents [
 	"whether there is an instance in here. Not whether the residents were loaded: a database
 	whose registry holds no description is loaded and has none, see #isLoaded"
-	^ self residents notEmpty
+	^ self residents isNotEmpty
 ]
 
 { #category : #private }
@@ -173,51 +215,18 @@ SoilResidentSupervisor >> loadFrom: aTransaction [
 	loaded := true
 ]
 
-{ #category : #logging }
-SoilResidentSupervisor >> durationString: aDuration [
-	<ignoreNotImplementedSelectors: #( humanReadablePrintString )>
-	"'30 minutes' rather than '0:00:30:00'. The whole worth of the line this goes
-	into is that somebody can read it, so the interval should read like one.
-
-	Version-tolerant for the same reason and in the same shape as
-	SoilActiveResident>>wait:upTo: and SoilResidentReportingTest>>entriesOf::
-	Soil builds on four Pharos and #humanReadablePrintString appears in none of
-	the rest of this codebase, so it is asked for rather than assumed. The
-	fallback is Duration's own printString, which is what the stop timeout has
-	always used."
-	^ (aDuration respondsTo: #humanReadablePrintString)
-		ifTrue: [ aDuration humanReadablePrintString ]
-		ifFalse: [ aDuration asString ]
-]
-
-{ #category : #logging }
-SoilResidentSupervisor >> emit: aString [
-	"through the database rather than emitting for myself: Soil>>emit: is the one
-	seam an embedder fills, and a resident line has no reason to need a second one.
-
-	Tolerates a missing database - a supervisor built without one is a unit test,
-	and a test has no business being stopped by a log line."
-	soil ifNotNil: [ :database | database emit: aString ]
-]
-
-{ #category : #accessing }
-SoilResidentSupervisor >> emitsEveryStep [
-	"whether the residents report every single work unit, and not only their state
-	changes and what a tick summarises. On by default because a resident that says
-	nothing between starting and stopping is exactly the silence this reporting
-	exists to end - but it is the one level whose volume scales with the work, so
-	an embedder under load can turn it down without touching code."
-	^ emitsEveryStep
-]
-
-{ #category : #accessing }
-SoilResidentSupervisor >> emitsEveryStep: aBoolean [
-	emitsEveryStep := aBoolean
-]
-
 { #category : #transactions }
 SoilResidentSupervisor >> newTransaction [
 	^ soil newTransaction
+]
+
+{ #category : #running }
+SoilResidentSupervisor >> passWorkGateDuring: aBlock [
+	"what a resident does on its way into a step. Without a gate the block just
+	runs: nobody has asked for one, so there is nobody to wait for"
+	^ workGate
+		ifNil: [ aBlock value ]
+		ifNotNil: [ :gate | gate critical: aBlock ]
 ]
 
 { #category : #private }
@@ -236,6 +245,60 @@ SoilResidentSupervisor >> registryIn: aTransaction [
 	^ soil residentRegistryIn: aTransaction
 ]
 
+{ #category : #logging }
+SoilResidentSupervisor >> reportIfDue [
+	"the heartbeat: a line on a fixed schedule, whether or not anything happened.
+
+	Every other line this mechanism emits hangs on an event, which means a
+	database where nothing happens says nothing at all - and the silence of a
+	living tick reads exactly like the silence of a dead one. That confusion is
+	what this whole reporting effort was built to end, and leaving the periodic
+	line to depend on work reproduced it one level up. So this is the one line
+	allowed to say nothing new.
+
+	Against a deadline rather than a count of ticks, so the interval means what it
+	says even when the tick interval is changed underneath it."
+	nextReportAt ifNil: [ ^ self ].
+	DateAndTime now < nextReportAt ifTrue: [ ^ self ].
+	nextReportAt := DateAndTime now + reportInterval.
+	self emit: self reportLine
+]
+
+{ #category : #accessing }
+SoilResidentSupervisor >> reportInterval [
+	"how far apart my periodic reports are, or nil while no tick is running. The
+	embedder that handed the interval in is entitled to check that it arrived"
+	^ reportInterval
+]
+
+{ #category : #logging }
+SoilResidentSupervisor >> reportLine [
+	"one line for the whole database rather than one per resident: at this
+	interval what somebody wants is a glance, and a glance is easier when the
+	residents stand next to each other. Each of them says its own part - only a
+	resident knows what it counts."
+	^ String streamContents: [ :stream |
+		stream nextPutAll: 'residents: '.
+		self residents
+			do: [ :each | stream nextPutAll: each statusLine ]
+			separatedBy: [ stream nextPutAll: '; ' ] ]
+]
+
+{ #category : #stopping }
+SoilResidentSupervisor >> requestStopAll [
+	"the first half of the symmetric stop: ask everybody, wait for nobody.
+
+	On its own for an embedder that decides and asks in one step, under its work
+	gate, and waits outside of it -- a resident waiting at the gate could not
+	acknowledge while the gate is held. #stopAllIn:timeout: asks again afterwards,
+	which does nothing to a resident that is stopping already"
+	self stopTick.
+	self residents do: [ :each |
+		[ each requestStop ]
+			on: Error
+			do: [ :err | each emit: 'failed on requestStop: ', err messageText ] ]
+]
+
 { #category : #accessing }
 SoilResidentSupervisor >> residentNamed: aSymbol [
 	^ self
@@ -249,8 +312,43 @@ SoilResidentSupervisor >> residentNamed: aSymbol ifAbsent: aBlock [
 ]
 
 { #category : #accessing }
+SoilResidentSupervisor >> residentNames [
+	"for the lines that say who is involved without saying anything about them yet"
+	^ String streamContents: [ :stream |
+		self residents
+			do: [ :each | stream nextPutAll: each name asString ]
+			separatedBy: [ stream nextPutAll: ', ' ] ]
+]
+
+{ #category : #accessing }
 SoilResidentSupervisor >> residents [
 	^ mutex critical: [ residents values asArray ]
+]
+
+{ #category : #running }
+SoilResidentSupervisor >> restartResidentNamed: aSymbol in: aTransaction timeout: aDuration [
+	"stop one resident and start it again, so that it reads its configuration off
+	its description anew. This is the one path from a running resident back to a
+	started one: #startAllIn: starts only what is #created and walks past a stopped
+	one.
+
+	Cooperative like every stop here -- the receipt arrives between two work units,
+	and only the timeout terminates after all. A restart therefore waits out at most
+	one work unit; it does not cut into one.
+
+	Also the way back for a resident that is #failed.
+
+	Answers the resident, so that the caller can see what it became: a restart whose
+	#startIn: threw is #failed, not started.
+
+	Unknown name signals SoilResidentNotFound rather than doing nothing: an embedder
+	asking to restart something that is not here has the wrong name, and a silent no
+	is how that stays unnoticed."
+	| resident |
+	resident := self residentNamed: aSymbol.
+	self stopResident: resident timeout: aDuration.
+	resident restartIn: aTransaction.
+	^ resident
 ]
 
 { #category : #accessing }
@@ -331,148 +429,12 @@ SoilResidentSupervisor >> startTickEvery: aDuration reportEvery: aReportDuration
 		', for ', self residentNames
 ]
 
-{ #category : #logging }
-SoilResidentSupervisor >> reportIfDue [
-	"the heartbeat: a line on a fixed schedule, whether or not anything happened.
-
-	Every other line this mechanism emits hangs on an event, which means a
-	database where nothing happens says nothing at all - and the silence of a
-	living tick reads exactly like the silence of a dead one. That confusion is
-	what this whole reporting effort was built to end, and leaving the periodic
-	line to depend on work reproduced it one level up. So this is the one line
-	allowed to say nothing new.
-
-	Against a deadline rather than a count of ticks, so the interval means what it
-	says even when the tick interval is changed underneath it."
-	nextReportAt ifNil: [ ^ self ].
-	DateAndTime now < nextReportAt ifTrue: [ ^ self ].
-	nextReportAt := DateAndTime now + reportInterval.
-	self emit: self reportLine
-]
-
-{ #category : #logging }
-SoilResidentSupervisor >> reportLine [
-	"one line for the whole database rather than one per resident: at this
-	interval what somebody wants is a glance, and a glance is easier when the
-	residents stand next to each other. Each of them says its own part - only a
-	resident knows what it counts."
-	^ String streamContents: [ :stream |
-		stream nextPutAll: 'residents: '.
-		self residents
-			do: [ :each | stream nextPutAll: each statusLine ]
-			separatedBy: [ stream nextPutAll: '; ' ] ]
-]
-
-{ #category : #accessing }
-SoilResidentSupervisor >> reportInterval [
-	"how far apart my periodic reports are, or nil while no tick is running. The
-	embedder that handed the interval in is entitled to check that it arrived"
-	^ reportInterval
-]
-
-{ #category : #accessing }
-SoilResidentSupervisor >> residentNames [
-	"for the lines that say who is involved without saying anything about them yet"
-	^ String streamContents: [ :stream |
-		self residents
-			do: [ :each | stream nextPutAll: each name asString ]
-			separatedBy: [ stream nextPutAll: ', ' ] ]
-]
-
-{ #category : #accessing }
-SoilResidentSupervisor >> tickRestartCount [
-	"how often my tick process had to be brought back. For diagnosis, and the same
-	question SoilResident>>restartCount answers about a resident's own process"
-	^ tickRestartCount
-]
-
 { #category : #private }
 SoilResidentSupervisor >> startTickProcess [
 	tickProcess := [
 		[ tickInterval wait.
 		self tick ] repeat ]
 		forkNamed: 'soil resident tick'
-]
-
-{ #category : #running }
-SoilResidentSupervisor >> restartResidentNamed: aSymbol in: aTransaction timeout: aDuration [
-	"stop one resident and start it again, so that it reads its configuration off
-	its description anew. This is the one path from a running resident back to a
-	started one: #startAllIn: starts only what is #created and walks past a stopped
-	one.
-
-	Cooperative like every stop here -- the receipt arrives between two work units,
-	and only the timeout terminates after all. A restart therefore waits out at most
-	one work unit; it does not cut into one.
-
-	Also the way back for a resident that is #failed.
-
-	Answers the resident, so that the caller can see what it became: a restart whose
-	#startIn: threw is #failed, not started.
-
-	Unknown name signals SoilResidentNotFound rather than doing nothing: an embedder
-	asking to restart something that is not here has the wrong name, and a silent no
-	is how that stays unnoticed."
-	| resident |
-	resident := self residentNamed: aSymbol.
-	self stopResident: resident timeout: aDuration.
-	resident restartIn: aTransaction.
-	^ resident
-]
-
-{ #category : #stopping }
-SoilResidentSupervisor >> stopResidentNamed: aSymbol timeout: aDuration [
-	"stop a single resident and leave it stopped -- what an embedder needs to put one
-	resident aside without closing the database, and the counterpart to
-	#restartResidentNamed:in:timeout:.
-
-	Answers whether the receipt arrived in time; false means the process was
-	terminated the hard way."
-	^ self stopResident: (self residentNamed: aSymbol) timeout: aDuration
-]
-
-{ #category : #private }
-SoilResidentSupervisor >> stopResident: aResident timeout: aDuration [
-	"ask, wait for the receipt, terminate if it did not come. The single-resident
-	shape of #stopAllIn:timeout:, and deliberately not reused by it: the group asks
-	everybody before it waits for anybody, because a resident still running could
-	talk to one already stopped. With one resident there is nobody to be out of step
-	with.
-
-	Answers whether the receipt arrived in time."
-	[ aResident requestStop ]
-		on: Error
-		do: [ :err | aResident emit: 'failed on requestStop: ', err messageText ].
-	(self waitFor: { aResident } upTo: aDuration) ifEmpty: [ ^ true ].
-	aResident emit: 'did not acknowledge the stop within ', aDuration asString, ', terminating'.
-	[ aResident terminateProcesses ]
-		on: Error
-		do: [ :err | aResident emit: 'failed to terminate: ', err messageText ].
-	^ false
-]
-
-{ #category : #running }
-SoilResidentSupervisor >> passWorkGateDuring: aBlock [
-	"what a resident does on its way into a step. Without a gate the block just
-	runs: nobody has asked for one, so there is nobody to wait for"
-	^ workGate
-		ifNil: [ aBlock value ]
-		ifNotNil: [ :gate | gate critical: aBlock ]
-]
-
-{ #category : #stopping }
-SoilResidentSupervisor >> requestStopAll [
-	"the first half of the symmetric stop: ask everybody, wait for nobody.
-
-	On its own for an embedder that decides and asks in one step, under its work
-	gate, and waits outside of it -- a resident waiting at the gate could not
-	acknowledge while the gate is held. #stopAllIn:timeout: asks again afterwards,
-	which does nothing to a resident that is stopping already"
-	self stopTick.
-	self residents do: [ :each |
-		[ each requestStop ]
-			on: Error
-			do: [ :err | each emit: 'failed on requestStop: ', err messageText ] ]
 ]
 
 { #category : #stopping }
@@ -498,6 +460,37 @@ SoilResidentSupervisor >> stopAllIn: aTransaction timeout: aDuration [
 	^ pending
 ]
 
+{ #category : #private }
+SoilResidentSupervisor >> stopResident: aResident timeout: aDuration [
+	"ask, wait for the receipt, terminate if it did not come. The single-resident
+	shape of #stopAllIn:timeout:, and deliberately not reused by it: the group asks
+	everybody before it waits for anybody, because a resident still running could
+	talk to one already stopped. With one resident there is nobody to be out of step
+	with.
+
+	Answers whether the receipt arrived in time."
+	[ aResident requestStop ]
+		on: Error
+		do: [ :err | aResident emit: 'failed on requestStop: ', err messageText ].
+	(self waitFor: { aResident } upTo: aDuration) ifEmpty: [ ^ true ].
+	aResident emit: 'did not acknowledge the stop within ', aDuration asString, ', terminating'.
+	[ aResident terminateProcesses ]
+		on: Error
+		do: [ :err | aResident emit: 'failed to terminate: ', err messageText ].
+	^ false
+]
+
+{ #category : #stopping }
+SoilResidentSupervisor >> stopResidentNamed: aSymbol timeout: aDuration [
+	"stop a single resident and leave it stopped -- what an embedder needs to put one
+	resident aside without closing the database, and the counterpart to
+	#restartResidentNamed:in:timeout:.
+
+	Answers whether the receipt arrived in time; false means the process was
+	terminated the hard way."
+	^ self stopResident: (self residentNamed: aSymbol) timeout: aDuration
+]
+
 { #category : #running }
 SoilResidentSupervisor >> stopTick [
 	"forgets the interval as well: otherwise #ensureTickProcess would revive the
@@ -507,18 +500,6 @@ SoilResidentSupervisor >> stopTick [
 	tickProcess ifNotNil: [
 		tickProcess terminate.
 		tickProcess := nil ]
-]
-
-{ #category : #accessing }
-SoilResidentSupervisor >> workGate: aGate [
-	"handed in by the embedder: anything that answers #critical:, typically a Mutex
-	of its own. While the embedder holds it, no resident begins a step -- one that
-	is in a step already goes on -- so a question to #isIdle and a #requestStopAll
-	inside it are one step as far as the residents can tell.
-
-	The embedder's and not mine, because deciding when a database is quiet enough
-	to close is its business. I only offer the place where the residents meet it"
-	workGate := aGate
 ]
 
 { #category : #running }
@@ -560,6 +541,13 @@ SoilResidentSupervisor >> tickProcessIsRunning [
 	^ tickProcess notNil and: [ tickProcess isTerminated not ]
 ]
 
+{ #category : #accessing }
+SoilResidentSupervisor >> tickRestartCount [
+	"how often my tick process had to be brought back. For diagnosis, and the same
+	question SoilResident>>restartCount answers about a resident's own process"
+	^ tickRestartCount
+]
+
 { #category : #stopping }
 SoilResidentSupervisor >> waitFor: aCollectionOfResidents upTo: aDuration [
 	"poll rather than wait out the whole timeout, so a quick stop returns
@@ -581,4 +569,16 @@ SoilResidentSupervisor >> waitForReceipts: aDuration [
 	"the group's receipts. One resident's are awaited by #stopResident:timeout:,
 	through the same poll"
 	^ self waitFor: self residents upTo: aDuration
+]
+
+{ #category : #accessing }
+SoilResidentSupervisor >> workGate: aGate [
+	"handed in by the embedder: anything that answers #critical:, typically a Mutex
+	of its own. While the embedder holds it, no resident begins a step -- one that
+	is in a step already goes on -- so a question to #isIdle and a #requestStopAll
+	inside it are one step as far as the residents can tell.
+
+	The embedder's and not mine, because deciding when a database is quiet enough
+	to close is its business. I only offer the place where the residents meet it"
+	workGate := aGate
 ]

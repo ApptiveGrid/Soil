@@ -26,12 +26,12 @@ SoilReadWriteStrategy >> errorOnWriteAttempts [
 
 { #category : #testing }
 SoilReadWriteStrategy >> hasChanges [ 
-	^ records notNil and: [ records notEmpty ]
+	^ records notNil and: [ records isNotEmpty ]
 ]
 
 { #category : #testing }
 SoilReadWriteStrategy >> hasRecords [ 
-	^ records notEmpty
+	^ records isNotEmpty
 ]
 
 { #category : #accessing }

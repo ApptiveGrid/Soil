@@ -69,6 +69,95 @@ SoilActiveResident >> basicIsIdle [
 	^ working not and: [ pendingWork not ]
 ]
 
+{ #category : #logging }
+SoilActiveResident >> currentStepDuration [
+	"how long I have been in the step I am in. Only meaningful while #isWorking --
+	#stepStartedAt is deliberately not cleared when a step returns, because a field
+	that is set on the way in and cleared on the way out has a window in which a
+	reader finds nothing while #working already says yes"
+	^ DateAndTime now - stepStartedAt
+]
+
+{ #category : #logging }
+SoilActiveResident >> currentStepDurationString [
+	"whole seconds. A step lasts seconds to hours when somebody is looking for it,
+	and the milliseconds and microseconds of '20 minutes 4 seconds 781 milliseconds
+	311 microseconds' only make the line harder to read"
+	^ self durationString: self currentStepDuration asSeconds seconds
+]
+
+{ #category : #logging }
+SoilActiveResident >> currentStepName [
+	"'step 4', or 'step 4 (backup 62398e23)' where the resident says what the step is
+	busy with, see #currentWork. A number alone tells that a step does not return and
+	not which one - and the one who reads the line is looking for exactly that"
+	^ String streamContents: [ :out |
+		out << 'step ' << stepCount printString.
+		self currentWork ifNotNil: [ :work |
+			out << ' (' << work << ')' ] ]
+]
+
+{ #category : #logging }
+SoilActiveResident >> currentWork [
+	"a few words about what the step I am in is busy with, or nil. Nothing to say here:
+	a step is a block of work to this class and it does not know what the work is. A
+	resident whose steps are of different kinds says so in its own subclass - the lines
+	that name a step ask for it. Read from another process while the step runs, so it
+	answers what was noted, not something worked out"
+	^ nil
+]
+
+{ #category : #logging }
+SoilActiveResident >> durationString: aDuration [
+	"'14 minutes' rather than '0:00:14:00'. A line whose whole worth is that
+	somebody reads it should carry an interval that reads like one.
+
+	Which selector does that differs across the Pharo versions Soil builds on, and
+	that question is answered once, in SoilResidentSupervisor>>durationString: --
+	repeating the version check here would mean two places to get it wrong. The
+	nil guard has the same shape and the same reason as #emitsEveryStep: a
+	resident without a supervisor is one that was never added to one, which
+	happens in unit tests, and Duration's own printString is what the lines here
+	have always fallen back to anyway."
+	^ supervisor
+		ifNil: [ aDuration asString ]
+		ifNotNil: [ :s | s durationString: aDuration ]
+]
+
+{ #category : #logging }
+SoilActiveResident >> emitsEveryStep [
+	"the one reporting level whose volume scales with the work, so it is the one
+	the embedder may turn down. Without a supervisor there is nobody to report to
+	anyway"
+	^ supervisor notNil and: [ supervisor emitsEveryStep ]
+]
+
+{ #category : #running }
+SoilActiveResident >> enterStep [
+	"answers whether the step may begin, and if so has begun it: I count as working
+	from here on.
+
+	At the embedder's gate, because a step that falls due by the clock is announced
+	by nothing -- no pending flag goes up beforehand, the way #noteWork raises one
+	for work that is handed to me. Between an embedder asking whether I am idle and
+	acting on the answer I could otherwise start a unit it never saw, and the close
+	that follows would wait out its timeout for that unit and then terminate it.
+	Holding the gate, the embedder can ask and request the stop in one step; I wait
+	here meanwhile and find the flag once it opens. The unit itself runs outside the
+	gate, so a long one holds up nobody who only wants to ask.
+
+	The flag is read in here and not only in #runLoop: the loop's check happens
+	before I get to the gate, and the stop may be requested while I wait at it"
+	^ self passGateDuring: [
+		self shouldStop
+			ifTrue: [ false ]
+			ifFalse: [
+				stepCount := stepCount + 1.
+				stepStartedAt := DateAndTime now.
+				working := true.
+				true ] ]
+]
+
 { #category : #running }
 SoilActiveResident >> handleStepError: anError [
 	"my step threw. Keep it and count it, then let the loop go on. Subclasses that
@@ -155,6 +244,16 @@ SoilActiveResident >> noteWork [
 ]
 
 { #category : #running }
+SoilActiveResident >> passGateDuring: aBlock [
+	"through the gate my supervisor was handed. Without a supervisor, or one
+	without a gate, there is nobody to wait for -- which is the case in unit tests
+	and for any embedder that does not close on idleness"
+	^ supervisor
+		ifNil: [ aBlock value ]
+		ifNotNil: [ :s | s passWorkGateDuring: aBlock ]
+]
+
+{ #category : #running }
 SoilActiveResident >> prepareIn: aTransaction [
 	"what a subclass does before its process exists, with the transaction the
 	supervisor hands to all residents. Keep it small: anything that can fail on
@@ -174,40 +273,36 @@ SoilActiveResident >> processName [
 	^ 'soil resident ' , self name
 ]
 
-{ #category : #running }
-SoilActiveResident >> enterStep [
-	"answers whether the step may begin, and if so has begun it: I count as working
-	from here on.
+{ #category : #logging }
+SoilActiveResident >> reportWorkSinceLastTick [
+	"a periodic line, but only when something happened: a resident that worked says
+	how much, one that sat still says nothing. Silence on a tick therefore means
+	'nothing to do', which is a different statement from the silence this whole
+	mechanism was built to end - that one meant 'no idea'.
 
-	At the embedder's gate, because a step that falls due by the clock is announced
-	by nothing -- no pending flag goes up beforehand, the way #noteWork raises one
-	for work that is handed to me. Between an embedder asking whether I am idle and
-	acting on the answer I could otherwise start a unit it never saw, and the close
-	that follows would wait out its timeout for that unit and then terminate it.
-	Holding the gate, the embedder can ask and request the stop in one step; I wait
-	here meanwhile and find the flag once it opens. The unit itself runs outside the
-	gate, so a long one holds up nobody who only wants to ask.
+	The counters are cumulative and the line is a delta, because what one wants to
+	read off a series of these is the rate.
 
-	The flag is read in here and not only in #runLoop: the loop's check happens
-	before I get to the gate, and the stop may be requested while I wait at it"
-	^ self passGateDuring: [
-		self shouldStop
-			ifTrue: [ false ]
-			ifFalse: [
-				stepCount := stepCount + 1.
-				stepStartedAt := DateAndTime now.
-				working := true.
-				true ] ]
-]
+	The one silence that had to go is the one in the middle: a step that never
+	returns leaves the delta at zero, exactly like an idle resident, so 'nothing to
+	do' and 'stuck inside a work unit' read the same. #restartCount does not see it
+	either -- that one counts dead processes, and this process is alive and simply
+	not coming back. So when nothing finished and I am still in a step, I say which
+	step and since when.
 
-{ #category : #running }
-SoilActiveResident >> passGateDuring: aBlock [
-	"through the gate my supervisor was handed. Without a supervisor, or one
-	without a gate, there is nobody to wait for -- which is the case in unit tests
-	and for any embedder that does not close on idleness"
-	^ supervisor
-		ifNil: [ aBlock value ]
-		ifNotNil: [ :s | s passWorkGateDuring: aBlock ]
+	Only when nothing finished: a busy resident is inside a step at most tick times
+	too, and saying 'still in step 4711, started 2 milliseconds ago' at every report
+	would be noise about a resident that is demonstrably making progress."
+	| done |
+	done := stepCount - reportedStepCount.
+	done = 0 ifTrue: [
+		self isWorking ifTrue: [
+			self emit: 'still in ', self currentStepName, ', started ',
+				self currentStepDurationString, ' ago' ].
+		^ self ].
+	reportedStepCount := stepCount.
+	self emit: (self count: done of: 'step'), ' since the last report, ',
+		(self count: stepErrorCount of: 'error'), ' in all'
 ]
 
 { #category : #running }
@@ -283,6 +378,29 @@ SoilActiveResident >> startProcess [
 	process := [ self runLoop ] forkNamed: self processName
 ]
 
+{ #category : #logging }
+SoilActiveResident >> statusLine [
+	"the counters are cumulative here, where #reportWorkSinceLastTick reports a
+	delta: that one answers 'what is happening right now', this one 'what has
+	happened at all'. Read together over a series of reports they give the rate
+	as well, which is why the periodic line does not need to be a delta too."
+	| line |
+	line := super statusLine, ', ', (self count: stepCount of: 'step'),
+		', ', (self count: stepErrorCount of: 'error').
+	self isWorking ifTrue: [
+		line := line, ', in ', self currentStepName, ' for ',
+			self currentStepDurationString ].
+	^ line
+]
+
+{ #category : #accessing }
+SoilActiveResident >> stepCount [
+	"how many work units I have entered. Counted before the step rather than after,
+	so a step that never returns is still counted - that is the one whose number
+	somebody will be looking for"
+	^ stepCount
+]
+
 { #category : #accessing }
 SoilActiveResident >> stepErrorCount [
 	"how many steps of mine threw. A crash loop is a climbing number here"
@@ -312,124 +430,6 @@ SoilActiveResident >> tick [
 				self startProcess ]
 			ifFalse: [ self markFailedAfterRestartLimit ] ].
 	self reportWorkSinceLastTick
-]
-
-{ #category : #logging }
-SoilActiveResident >> emitsEveryStep [
-	"the one reporting level whose volume scales with the work, so it is the one
-	the embedder may turn down. Without a supervisor there is nobody to report to
-	anyway"
-	^ supervisor notNil and: [ supervisor emitsEveryStep ]
-]
-
-{ #category : #logging }
-SoilActiveResident >> durationString: aDuration [
-	"'14 minutes' rather than '0:00:14:00'. A line whose whole worth is that
-	somebody reads it should carry an interval that reads like one.
-
-	Which selector does that differs across the Pharo versions Soil builds on, and
-	that question is answered once, in SoilResidentSupervisor>>durationString: --
-	repeating the version check here would mean two places to get it wrong. The
-	nil guard has the same shape and the same reason as #emitsEveryStep: a
-	resident without a supervisor is one that was never added to one, which
-	happens in unit tests, and Duration's own printString is what the lines here
-	have always fallen back to anyway."
-	^ supervisor
-		ifNil: [ aDuration asString ]
-		ifNotNil: [ :s | s durationString: aDuration ]
-]
-
-{ #category : #logging }
-SoilActiveResident >> statusLine [
-	"the counters are cumulative here, where #reportWorkSinceLastTick reports a
-	delta: that one answers 'what is happening right now', this one 'what has
-	happened at all'. Read together over a series of reports they give the rate
-	as well, which is why the periodic line does not need to be a delta too."
-	| line |
-	line := super statusLine, ', ', (self count: stepCount of: 'step'),
-		', ', (self count: stepErrorCount of: 'error').
-	self isWorking ifTrue: [
-		line := line, ', in ', self currentStepName, ' for ',
-			self currentStepDurationString ].
-	^ line
-]
-
-{ #category : #logging }
-SoilActiveResident >> currentStepDuration [
-	"how long I have been in the step I am in. Only meaningful while #isWorking --
-	#stepStartedAt is deliberately not cleared when a step returns, because a field
-	that is set on the way in and cleared on the way out has a window in which a
-	reader finds nothing while #working already says yes"
-	^ DateAndTime now - stepStartedAt
-]
-
-{ #category : #logging }
-SoilActiveResident >> currentStepDurationString [
-	"whole seconds. A step lasts seconds to hours when somebody is looking for it,
-	and the milliseconds and microseconds of '20 minutes 4 seconds 781 milliseconds
-	311 microseconds' only make the line harder to read"
-	^ self durationString: self currentStepDuration asSeconds seconds
-]
-
-{ #category : #logging }
-SoilActiveResident >> currentStepName [
-	"'step 4', or 'step 4 (backup 62398e23)' where the resident says what the step is
-	busy with, see #currentWork. A number alone tells that a step does not return and
-	not which one - and the one who reads the line is looking for exactly that"
-	^ String streamContents: [ :out |
-		out << 'step ' << stepCount printString.
-		self currentWork ifNotNil: [ :work |
-			out << ' (' << work << ')' ] ]
-]
-
-{ #category : #logging }
-SoilActiveResident >> currentWork [
-	"a few words about what the step I am in is busy with, or nil. Nothing to say here:
-	a step is a block of work to this class and it does not know what the work is. A
-	resident whose steps are of different kinds says so in its own subclass - the lines
-	that name a step ask for it. Read from another process while the step runs, so it
-	answers what was noted, not something worked out"
-	^ nil
-]
-
-{ #category : #logging }
-SoilActiveResident >> reportWorkSinceLastTick [
-	"a periodic line, but only when something happened: a resident that worked says
-	how much, one that sat still says nothing. Silence on a tick therefore means
-	'nothing to do', which is a different statement from the silence this whole
-	mechanism was built to end - that one meant 'no idea'.
-
-	The counters are cumulative and the line is a delta, because what one wants to
-	read off a series of these is the rate.
-
-	The one silence that had to go is the one in the middle: a step that never
-	returns leaves the delta at zero, exactly like an idle resident, so 'nothing to
-	do' and 'stuck inside a work unit' read the same. #restartCount does not see it
-	either -- that one counts dead processes, and this process is alive and simply
-	not coming back. So when nothing finished and I am still in a step, I say which
-	step and since when.
-
-	Only when nothing finished: a busy resident is inside a step at most tick times
-	too, and saying 'still in step 4711, started 2 milliseconds ago' at every report
-	would be noise about a resident that is demonstrably making progress."
-	| done |
-	done := stepCount - reportedStepCount.
-	done = 0 ifTrue: [
-		self isWorking ifTrue: [
-			self emit: 'still in ', self currentStepName, ', started ',
-				self currentStepDurationString, ' ago' ].
-		^ self ].
-	reportedStepCount := stepCount.
-	self emit: (self count: done of: 'step'), ' since the last report, ',
-		(self count: stepErrorCount of: 'error'), ' in all'
-]
-
-{ #category : #accessing }
-SoilActiveResident >> stepCount [
-	"how many work units I have entered. Counted before the step rather than after,
-	so a step that never returns is still counted - that is the one whose number
-	somebody will be looking for"
-	^ stepCount
 ]
 
 { #category : #waiting }

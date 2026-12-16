@@ -243,7 +243,7 @@ SoilIndex >> flushCachedPages [
 
 { #category : #testing }
 SoilIndex >> hasDirtyPages [
-	^ dirtyPages notEmpty 
+	^ dirtyPages isNotEmpty 
 ]
 
 { #category : #testing }

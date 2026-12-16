@@ -27,7 +27,7 @@ SoilFreePage >> addPage: aPage [
 
 { #category : #testing }
 SoilFreePage >> hasFreePages [
-	^ pageIndexes notEmpty
+	^ pageIndexes isNotEmpty
 ]
 
 { #category : #testing }

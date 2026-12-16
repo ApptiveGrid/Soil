@@ -690,7 +690,7 @@ SoilBackupTest >> testTheJournalIsCopiedWhenItIsAskedFor [
 	visitor backup: soil.
 	backupSoil := backup.
 	self
-		assert: (self backupPath asFileReference / #journal) files notEmpty
+		assert: (self backupPath asFileReference / #journal) files isNotEmpty
 		description: 'asked for, the source fragments are there'
 ]
 

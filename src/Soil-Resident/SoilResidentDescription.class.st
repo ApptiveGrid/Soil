@@ -39,14 +39,6 @@ SoilResidentDescription >> enable [
 ]
 
 { #category : #testing }
-SoilResidentDescription >> isDisabled [
-	"Compared against true rather than answered straight: every description that
-	already sits in a database gets the new field as nil when Soil migrates it,
-	and nil means 'was never switched off'."
-	^ disabled == true
-]
-
-{ #category : #testing }
 SoilResidentDescription >> hasWorkspace [
 	^ workspace notNil
 ]
@@ -61,6 +53,14 @@ SoilResidentDescription >> initializeFrom: aTransaction [
 { #category : #'instance creation' }
 SoilResidentDescription >> instanceClass [
 	self subclassResponsibility
+]
+
+{ #category : #testing }
+SoilResidentDescription >> isDisabled [
+	"Compared against true rather than answered straight: every description that
+	already sits in a database gets the new field as nil when Soil migrates it,
+	and nil means 'was never switched off'."
+	^ disabled == true
 ]
 
 { #category : #accessing }

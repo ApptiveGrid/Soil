@@ -369,7 +369,7 @@ SoilTrackingVisitorTest >> testALoopInTheFirstLevelOffersNoRepair [
 	second rightAt: 1 put: second offset.
 	tracker := SoilDatabaseConsistencyTracker new.
 	tracker trackIndex: index segment: (soil objectRepository segmentAt: 1) in: nil.
-	self assert: tracker findings notEmpty.
+	self assert: tracker findings isNotEmpty.
 	self assert: (tracker findings allSatisfy: [ :each | each repairActions isEmpty ])
 ]
 
@@ -1019,7 +1019,7 @@ SoilTrackingVisitorTest >> testBrokenLinksAreMadeAgainFromTheFirstLevel [
 	SoilTrackingVisitor new
 		addTracker: tracker;
 		track: soil.
-	self assert: tracker findings notEmpty.
+	self assert: tracker findings isNotEmpty.
 	self assert: (tracker findings allSatisfy: [ :each | each class = SoilBrokenPageLink and: [ each rightChainIntact ] ]).
 	self assert: (tracker findings allSatisfy: [ :each | each repairActions size = 1 ]).
 	self assert: tracker findings first isRepairable.
