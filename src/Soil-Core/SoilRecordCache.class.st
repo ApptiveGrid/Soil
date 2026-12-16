@@ -1,7 +1,7 @@
 "
 I am a store of object records with one byte budget, which any number of SoilRecordCacheAccess instances (one per segment) can share.
 
-A record lives in a slot, an index into parallel arrays. The weight of a record is measured once when it is entered and kept at the slot, so a record that changes afterwards cannot unbalance the total. When the budget does not fit a new record, a hand runs over the slots (CLOCK): a slot of a closed access goes at once, a slot with its reference bit set loses the bit, any other goes. A record heavier than #maximumEntryWeight is never taken in.
+A record lives in a slot, an index into parallel arrays. The weight of a record is measured once when it is entered and kept at the slot, so a record that changes afterwards cannot unbalance the total. When the budget does not fit a new record, a hand runs over the slots (CLOCK): a slot of a closed access goes at once, a slot with its reference bit set loses the bit, any other goes. A new entry starts without its reference bit: it earns its protection with its first hit, so a record that was read once goes first. A record heavier than #maximumEntryWeight is never taken in.
 
 My lock guards every structure, the directories of the accesses included. It is held shortly and never over a read. The lock of an access is always taken before mine, never the other way round.
 "
@@ -185,7 +185,7 @@ SoilRecordCache >> store: aRecord at: anIndex for: anAccess weight: aWeight [
 		owners at: slot put: anAccess.
 		keys at: slot put: anIndex.
 		weights at: slot put: aWeight.
-		referenced at: slot put: 1.
+		referenced at: slot put: 0.
 		anAccess slotAt: anIndex put: slot.
 		totalWeight := totalWeight + aWeight.
 		true ]

@@ -58,6 +58,8 @@ SoilRecordCacheTest >> testClosedAccessGoesFirst [
 	other := cache newAccessNamed: 'b'.
 	1 to: 2 do: [ :each | access at: each put: (self record: 1) ].
 	3 to: 4 do: [ :each | other at: each put: (self record: 1) ].
+	"hits protect the entries of the open access"
+	3 to: 4 do: [ :each | other at: each ifAbsentPut: [ self fail ] ].
 	access close.
 	self assert: access isClosed.
 	self assert: access size equals: 0.
@@ -146,6 +148,19 @@ SoilRecordCacheTest >> testMissWriteThroughRace [
 ]
 
 { #category : #tests }
+SoilRecordCacheTest >> testNeverHitGoesBeforeHitOnce [
+	cache maximumWeight: 2.
+	access at: 1 put: (self record: 1).
+	access at: 2 put: (self record: 1).
+	"equally old, but only 1 was hit"
+	access at: 1 ifAbsentPut: [ self fail ].
+	access at: 3 put: (self record: 1).
+	self assert: (access includesKey: 1).
+	self deny: (access includesKey: 2).
+	self assert: (access includesKey: 3)
+]
+
+{ #category : #tests }
 SoilRecordCacheTest >> testNilIsNotEntered [
 	self assert: (access at: 1 ifAbsentPut: [ nil ]) isNil.
 	self assert: cache size equals: 0
@@ -165,12 +180,12 @@ SoilRecordCacheTest >> testPutAndHit [
 { #category : #tests }
 SoilRecordCacheTest >> testReferenceBitSparesForOneRound [
 	1 to: 4 do: [ :each | access at: each put: (self record: 1) ].
-	"the first round clears the bits, the second takes slot 1"
+	"a hit sets the bit of 2, the hand takes slot 1 which has none"
+	access at: 2 ifAbsentPut: [ self fail ].
 	access at: 5 put: (self record: 1).
 	self assert: cache hand equals: 1.
 	self deny: (access includesKey: 1).
-	"a hit sets the bit of 2 again: it stays, 3 goes"
-	access at: 2 ifAbsentPut: [ self fail ].
+	"the hand clears the bit of 2 and takes 3"
 	access at: 6 put: (self record: 1).
 	#(2 4 5 6) do: [ :each | self assert: (access includesKey: each) ].
 	self deny: (access includesKey: 3).
@@ -236,7 +251,7 @@ SoilRecordCacheTest >> testWeightDecidesHowManyGo [
 	#(1 2 3) do: [ :each | self deny: (access includesKey: each) ].
 	#(4 5) do: [ :each | self assert: (access includesKey: each) ].
 	self assert: cache totalWeight equals: 4.
-	"four clearing steps and three taking: within two rounds of four slots"
+	"three steps, each taking a slot without a bit"
 	self assert: cache hand equals: 3
 ]
 
@@ -254,7 +269,8 @@ SoilRecordCacheTest >> testWeightIsMeasuredOnce [
 { #category : #tests }
 SoilRecordCacheTest >> testWholeBudgetRecordClearsTheCache [
 	1 to: 4 do: [ :each | access at: each put: (self record: 1) ].
-	"worst case: every bit set, two full rounds"
+	"worst case: every bit set by a hit, two full rounds"
+	1 to: 4 do: [ :each | access at: each ifAbsentPut: [ self fail ] ].
 	access at: 5 put: (self record: 4).
 	self assert: access size equals: 1.
 	self assert: cache totalWeight equals: 4.
