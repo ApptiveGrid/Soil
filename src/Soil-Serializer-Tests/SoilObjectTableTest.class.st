@@ -56,3 +56,27 @@ SoilObjectTableTest >> testIsEmpty [
 	table add: 'Hello'.
 	self assert: table isEmpty not
 ]
+
+{ #category : #tests }
+SoilObjectTableTest >> testManyObjectsKeepTheirIndexes [
+	"enough objects to make the table grow several times"
+	| table objects |
+	table := SoilObjectTable new.
+	objects := (1 to: 10000) collect: [ :each | Object new ].
+	objects do: [ :each | table addNew: each ].
+	self assert: table size equals: objects size.
+	objects doWithIndex: [ :each :index |
+		self assert: (table identityIndexOf: each) equals: index ].
+	self assert: (table identityIndexOf: Object new) equals: 0
+]
+
+{ #category : #tests }
+SoilObjectTableTest >> testNilIsAKeyLikeAnyOther [
+	| table |
+	table := SoilObjectTable new.
+	self assert: (table identityIndexOf: nil) equals: 0.
+	self assert: (table add: nil) equals: 1.
+	self assert: (table add: nil) equals: 1.
+	self assert: (table identityIndexOf: nil) equals: 1.
+	self assert: table size equals: 1
+]
