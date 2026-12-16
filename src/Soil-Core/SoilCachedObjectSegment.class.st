@@ -62,6 +62,13 @@ SoilCachedObjectSegment >> putAll: aCollectionOfAssociations [
 	^ positions
 ]
 
+{ #category : #gc }
+SoilCachedObjectSegment >> replaceWith: aCloneSegment [
+	"the cached records carry positions of the files that are replaced, drop them"
+	super replaceWith: aCloneSegment.
+	self flushCachedObjectRecords
+]
+
 { #category : #initialization }
 SoilCachedObjectSegment >> resetCache [
 	cache := LRUCache new
