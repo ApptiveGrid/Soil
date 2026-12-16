@@ -8,7 +8,7 @@ To read more please have a look at the [documentation](./docs/soil.md), to learn
 
 ## Loading
 
-Load it in 64bit Pharo 11/12/13/14 with Metacello:
+Load it in 64bit Pharo 11/12/13/14/15 with Metacello:
 
 ```smalltalk
 Metacello new 
