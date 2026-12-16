@@ -64,6 +64,13 @@ SoilResident >> basicIsIdle [
 	^ true
 ]
 
+{ #category : #logging }
+SoilResident >> count: anInteger of: aNoun [
+	"so that a report says '1 step' and not '1 steps'. A line written to be read by
+	somebody should read like a line"
+	^ anInteger printString, ' ', (anInteger = 1 ifTrue: [ aNoun ] ifFalse: [ aNoun, 's' ])
+]
+
 { #category : #accessing }
 SoilResident >> descriptionId [
 	^ descriptionId
@@ -78,31 +85,6 @@ SoilResident >> descriptionId: aSoilObjectId [
 SoilResident >> descriptionIn: aTransaction [
 	"my description, resolved in the transaction that is running now"
 	^ aTransaction objectWithId: descriptionId
-]
-
-{ #category : #logging }
-SoilResident >> count: anInteger of: aNoun [
-	"so that a report says '1 step' and not '1 steps'. A line written to be read by
-	somebody should read like a line"
-	^ anInteger printString, ' ', (anInteger = 1 ifTrue: [ aNoun ] ifFalse: [ aNoun, 's' ])
-]
-
-{ #category : #logging }
-SoilResident >> statusLine [
-	"what I contribute to the supervisor's periodic report: who I am and how I am,
-	in the fewest words that still tell a healthy resident from a stuck one.
-
-	Deliberately not sent through #emit:, because this is not a line of its own -
-	the supervisor joins what all residents say into one. Subclasses add what only
-	they count, and call me first, so that the state stays at the front of every
-	entry no matter who wrote the rest."
-	| line |
-	line := self name asString, ' ', state.
-	restartCount > 0 ifTrue: [
-		line := line, ', ', (self count: restartCount of: 'restart') ].
-	self hasFailed ifTrue: [
-		line := line, ' (', (error ifNil: [ 'no error recorded' ] ifNotNil: [ :e | e messageText ifNil: [ e class name ] ]), ')' ].
-	^ line
 ]
 
 { #category : #logging }
@@ -159,38 +141,6 @@ SoilResident >> hasPendingWork [
 ]
 
 { #category : #testing }
-SoilResident >> isDisabled [
-	"switched off in my description and left that way. Not an error and not a stop:
-	I never ran this time round, and I will not until somebody clears the flag"
-	^ state = #disabled
-]
-
-{ #category : #testing }
-SoilResident >> isDisabledIn: aTransaction [
-	"what my description says, read now -- the persisted answer, where #isDisabled
-	is the live one. The two differ exactly between somebody writing the flag and
-	the restart that applies it.
-
-	Without a description there is nothing that could have switched me off. That is
-	a resident added straight to a supervisor, which happens in unit tests, and the
-	guard has the same reason as the one in #emit:."
-	^ descriptionId
-		ifNil: [ false ]
-		ifNotNil: [ (self descriptionIn: aTransaction) isDisabled ]
-]
-
-{ #category : #testing }
-SoilResident >> isOutOfService [
-	"I cannot work and will not become able to on my own -- broken or switched off.
-	It has a name because three different questions ask exactly this and all three
-	answer it the same way for both cases: whether a tick should reach me, whether
-	I count as idle, and whether I can still have work pending. A chain of #or: at
-	each of the three says less than one word does, and the next state of this kind
-	would have to be added to all three."
-	^ self hasFailed or: [ self isDisabled ]
-]
-
-{ #category : #testing }
 SoilResident >> hasRunningProcess [
 	"do I own a process that has to leave its loop before I count as stopped?
 	Answered by the process-carrying residents; a passive one stays with false"
@@ -212,6 +162,27 @@ SoilResident >> isCreated [
 ]
 
 { #category : #testing }
+SoilResident >> isDisabled [
+	"switched off in my description and left that way. Not an error and not a stop:
+	I never ran this time round, and I will not until somebody clears the flag"
+	^ state = #disabled
+]
+
+{ #category : #testing }
+SoilResident >> isDisabledIn: aTransaction [
+	"what my description says, read now -- the persisted answer, where #isDisabled
+	is the live one. The two differ exactly between somebody writing the flag and
+	the restart that applies it.
+
+	Without a description there is nothing that could have switched me off. That is
+	a resident added straight to a supervisor, which happens in unit tests, and the
+	guard has the same reason as the one in #emit:."
+	^ descriptionId
+		ifNil: [ false ]
+		ifNotNil: [ (self descriptionIn: aTransaction) isDisabled ]
+]
+
+{ #category : #testing }
 SoilResident >> isIdle [
 	"am I working right now? A question, not a decision -- and it answers 'is
 	there unprocessed work', not 'is my semaphore above zero': semaphores count
@@ -221,6 +192,17 @@ SoilResident >> isIdle [
 	A resident that is #outOfService answers idle for the same reason it answers no
 	pending work, and here too rather than in the subclass."
 	^ self isOutOfService or: [ self basicIsIdle ]
+]
+
+{ #category : #testing }
+SoilResident >> isOutOfService [
+	"I cannot work and will not become able to on my own -- broken or switched off.
+	It has a name because three different questions ask exactly this and all three
+	answer it the same way for both cases: whether a tick should reach me, whether
+	I count as idle, and whether I can still have work pending. A chain of #or: at
+	each of the three says less than one word does, and the next state of this kind
+	would have to be added to all three."
+	^ self hasFailed or: [ self isDisabled ]
 ]
 
 { #category : #testing }
@@ -237,6 +219,15 @@ SoilResident >> isStopped [
 { #category : #testing }
 SoilResident >> isStopping [
 	^ state = #stopping
+]
+
+{ #category : #accessing }
+SoilResident >> markDisabled [
+	"my description says I am switched off, so my start did not happen. Said out
+	loud, because a resident that is simply absent from the report is the silence
+	this whole mechanism exists to end -- 'disabled' is an answer, 'nothing' is not"
+	state := #disabled.
+	self emit: 'disabled'
 ]
 
 { #category : #accessing }
@@ -263,32 +254,6 @@ SoilResident >> markFailedAfterRestartLimit [
 		         restartCount: restartCount;
 		         yourself.
 	self emit: error messageText
-]
-
-{ #category : #accessing }
-SoilResident >> markFailedAfterRestartLimit [
-	"my process has died more often than I tolerate, so I am not brought back any
-	more. Kept as state plus error rather than signalled, exactly as #markFailed:
-	keeps a failed start.
-
-	This is where I stay: the supervisor's tick passes a failed resident by, so
-	nothing brings me back on its own. The way out is the embedder's, through
-	SoilResidentSupervisor>>restartResidentNamed:in:timeout:."
-	state := #failed.
-	error := SoilResidentRestartLimitReached new
-		         name: self name;
-		         restartCount: restartCount;
-		         yourself.
-	self emit: error messageText
-]
-
-{ #category : #accessing }
-SoilResident >> markDisabled [
-	"my description says I am switched off, so my start did not happen. Said out
-	loud, because a resident that is simply absent from the report is the silence
-	this whole mechanism exists to end -- 'disabled' is an answer, 'nothing' is not"
-	state := #disabled.
-	self emit: 'disabled'
 ]
 
 { #category : #accessing }
@@ -340,6 +305,41 @@ SoilResident >> noteProcessRestart [
 	self emit: 'process restarted (', restartCount printString, ')'
 ]
 
+{ #category : #stopping }
+SoilResident >> requestStop [
+	"cooperative, never Process>>suspend: that mid-transaction leaves half writes
+	and held locks behind. I only set the flag -- a resident with a process checks
+	it between two work units and answers #isStopped once it has left the loop.
+	Without a process there is nobody who would notice the flag, so I am stopped
+	right away.
+
+	Asking a resident that has already stopped to stop does nothing at all. It used
+	to put it back into #stopping and out again, which is a state cycle that never
+	happened - and said so twice in the log. Two stops in a row is not exotic: an
+	embedder that stops explicitly and then closes does exactly that.
+
+	The same holds while I am still stopping: the flag is up and I have been
+	woken, and asking again would only log a second 'stopping'. An embedder that
+	requests the stop under its work gate and then closes asks exactly twice"
+	(self isStopped or: [ self isStopping ]) ifTrue: [ ^ self ].
+	stopRequested := true.
+	state := #stopping.
+	self emit: 'stopping'.
+	self wakeUp.
+	self hasRunningProcess ifFalse: [ self markStopped ]
+]
+
+{ #category : #accessing }
+SoilResident >> residentNamed: aSymbol [
+	^ supervisor residentNamed: aSymbol
+]
+
+{ #category : #accessing }
+SoilResident >> restartCount [
+	"how often my process had to be revived. For diagnosis"
+	^ restartCount
+]
+
 { #category : #running }
 SoilResident >> restartIn: aTransaction [
 	"start again, reading my configuration off my description the way a first start
@@ -377,41 +377,6 @@ SoilResident >> restartIn: aTransaction [
 		do: [ :err | self markFailed: err ]
 ]
 
-{ #category : #stopping }
-SoilResident >> requestStop [
-	"cooperative, never Process>>suspend: that mid-transaction leaves half writes
-	and held locks behind. I only set the flag -- a resident with a process checks
-	it between two work units and answers #isStopped once it has left the loop.
-	Without a process there is nobody who would notice the flag, so I am stopped
-	right away.
-
-	Asking a resident that has already stopped to stop does nothing at all. It used
-	to put it back into #stopping and out again, which is a state cycle that never
-	happened - and said so twice in the log. Two stops in a row is not exotic: an
-	embedder that stops explicitly and then closes does exactly that.
-
-	The same holds while I am still stopping: the flag is up and I have been
-	woken, and asking again would only log a second 'stopping'. An embedder that
-	requests the stop under its work gate and then closes asks exactly twice"
-	(self isStopped or: [ self isStopping ]) ifTrue: [ ^ self ].
-	stopRequested := true.
-	state := #stopping.
-	self emit: 'stopping'.
-	self wakeUp.
-	self hasRunningProcess ifFalse: [ self markStopped ]
-]
-
-{ #category : #accessing }
-SoilResident >> residentNamed: aSymbol [
-	^ supervisor residentNamed: aSymbol
-]
-
-{ #category : #accessing }
-SoilResident >> restartCount [
-	"how often my process had to be revived. For diagnosis"
-	^ restartCount
-]
-
 { #category : #testing }
 SoilResident >> shouldStop [
 	"what my run loop checks between two work units"
@@ -432,6 +397,24 @@ SoilResident >> startIn: aTransaction [
 	Whether I have work must be settled by the time this returns, synchronously.
 	Deciding it only when my process first gets scheduled leaves the sweep a
 	window."
+]
+
+{ #category : #logging }
+SoilResident >> statusLine [
+	"what I contribute to the supervisor's periodic report: who I am and how I am,
+	in the fewest words that still tell a healthy resident from a stuck one.
+
+	Deliberately not sent through #emit:, because this is not a line of its own -
+	the supervisor joins what all residents say into one. Subclasses add what only
+	they count, and call me first, so that the state stays at the front of every
+	entry no matter who wrote the rest."
+	| line |
+	line := self name asString, ' ', state.
+	restartCount > 0 ifTrue: [
+		line := line, ', ', (self count: restartCount of: 'restart') ].
+	self hasFailed ifTrue: [
+		line := line, ' (', (error ifNil: [ 'no error recorded' ] ifNotNil: [ :e | e messageText ifNil: [ e class name ] ]), ')' ].
+	^ line
 ]
 
 { #category : #accessing }
@@ -480,6 +463,7 @@ SoilResident >> wakeUp [
 
 	Default: nothing to do."
 ]
+
 { #category : #transactions }
 SoilResident >> withTransactionDo: aBlock [
 	"one work unit is one transaction, and never one held open across my
@@ -493,18 +477,6 @@ SoilResident >> withTransactionDo: aBlock [
 ]
 
 { #category : #accessing }
-SoilResident >> workspaceIn: aTransaction [
-	"the objects I work on, resolved in the transaction that is running now. Through
-	my workspace's id, not through my description: that one is read to create and
-	configure me, and a workspace pointed elsewhere on it is configuration for my next
-	start. A workspace without an id of its own is reached through the description,
-	as before"
-	^ workspaceId
-		ifNil: [ (self descriptionIn: aTransaction) workspace ]
-		ifNotNil: [ :id | aTransaction objectWithId: id ]
-]
-
-{ #category : #accessing }
 SoilResident >> workspaceId [
 	"the object id of my workspace, taken from my description when I was created and
 	again at every restart. nil when my workspace has no id of its own"
@@ -514,4 +486,16 @@ SoilResident >> workspaceId [
 { #category : #accessing }
 SoilResident >> workspaceId: aSoilObjectId [
 	workspaceId := aSoilObjectId
+]
+
+{ #category : #accessing }
+SoilResident >> workspaceIn: aTransaction [
+	"the objects I work on, resolved in the transaction that is running now. Through
+	my workspace's id, not through my description: that one is read to create and
+	configure me, and a workspace pointed elsewhere on it is configuration for my next
+	start. A workspace without an id of its own is reached through the description,
+	as before"
+	^ workspaceId
+		ifNil: [ (self descriptionIn: aTransaction) workspace ]
+		ifNotNil: [ :id | aTransaction objectWithId: id ]
 ]

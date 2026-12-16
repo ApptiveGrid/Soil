@@ -152,7 +152,7 @@ SoilDatabaseConsistencyTracker >> faultsOfLinksOf: anIndex level: anInteger [
 		next level < anInteger ifTrue: [ 
 			faults add: current offset -> ('right pointer leads to page ', nextOffset printString, ' which has only ', next level printString, ' levels').
 			^ false -> faults ].
-		((next leftAt: anInteger) = current offset or: [ faults notEmpty ]) ifFalse: [ 
+		((next leftAt: anInteger) = current offset or: [ faults isNotEmpty ]) ifFalse: [ 
 			faults add: nextOffset -> ('left pointer is ', (next leftAt: anInteger) printString, ' but the page to its left is ', current offset printString) ].
 		current := next ].
 	"the tail sentinel: the header page holds the last page of the level. Where the level has

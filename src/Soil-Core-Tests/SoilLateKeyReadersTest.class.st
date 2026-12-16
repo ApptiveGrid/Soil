@@ -252,7 +252,7 @@ SoilLateKeyReadersTest >> testTheJournalEntryOfALateKeyAnswersItsKeyButNotItsAdd
 	self addItem: (SoilReferencingItem id: 'h' targets: { self addItem: (SoilReferencingItem id: 'a') in: tx }) in: tx.
 	entry := (self indexEntriesOf: tx) first.
 	self assert: entry key class equals: SoilLateKey.
-	self assert: entry printString notEmpty.
+	self assert: entry printString isNotEmpty.
 	"the inspector of a journal shows #address, the journal file is written from #asByteArray of the key"
 	self should: [ entry address ] raise: SoilUnsupportedError.
 	self should: [ entry key asByteArray ] raise: SoilUnsupportedError.

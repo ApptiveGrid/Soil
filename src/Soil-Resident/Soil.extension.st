@@ -20,8 +20,8 @@ Soil >> residentRegistryIn: aTransaction [
 	an embedder's override falls away."
 	^ nil
 ]
+
 { #category : #'*Soil-Resident' }
 Soil >> residentSupervisorClass [
 	^ SoilResidentSupervisor
 ]
-

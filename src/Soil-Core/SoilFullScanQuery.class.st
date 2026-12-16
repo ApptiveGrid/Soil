@@ -61,7 +61,7 @@ SoilFullScanQuery >> hitBlock [
 	| predicate |
 	predicate := query predicate.
 	^ [ :each |
-		(self matchingValuesOf: each) notEmpty
+		(self matchingValuesOf: each) isNotEmpty
 			and: [ predicate isNil or: [ (predicate value: each) == true ] ] ]
 ]
 

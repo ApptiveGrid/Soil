@@ -33,7 +33,7 @@ SoilFinding >> description [
 
 { #category : #testing }
 SoilFinding >> isRepairable [
-	^ self repairActions notEmpty
+	^ self repairActions isNotEmpty
 ]
 
 { #category : #accessing }
