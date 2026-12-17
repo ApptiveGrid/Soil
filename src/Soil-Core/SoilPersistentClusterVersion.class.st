@@ -8,6 +8,27 @@ Class {
 	#category : #'Soil-Core-Model'
 }
 
+{ #category : #'cache weight' }
+SoilPersistentClusterVersion class >> cacheWeightBase [
+	"bytes in memory of an empty record: the record, its object id and three empty collections.
+	One of the three constants of #cacheWeight. They were fitted against #soilSizeInMemory on
+	real databases (Soil Archiv, Global Cache, J and L), and SoilClusterVersionTest
+	>> #testCacheWeightFollowsSoilSizeInMemory keeps them there: change them together"
+	^ 270
+]
+
+{ #category : #'cache weight' }
+SoilPersistentClusterVersion class >> cacheWeightPerBehaviorDescription [
+	"net bytes in memory per entry of behaviorDescriptions, see #cacheWeightBase"
+	^ 40
+]
+
+{ #category : #'cache weight' }
+SoilPersistentClusterVersion class >> cacheWeightPerReference [
+	"net bytes in memory per entry of references, see #cacheWeightBase"
+	^ 25
+]
+
 { #category : #visiting }
 SoilPersistentClusterVersion >> acceptSoil: aSoilVisitor [ 
 	^ aSoilVisitor visitPersistentClusterVersion: self
@@ -21,6 +42,20 @@ SoilPersistentClusterVersion >> asNewClusterVersion [
 		transaction: transaction;
 		previousVersionPosition: position;
 		previousVersionRecord: self
+]
+
+{ #category : #'cache weight' }
+SoilPersistentClusterVersion >> cacheWeight [
+	"my estimated size in memory in bytes, the weight in a SoilRecordCache. It is the size on
+	disk plus a share for each reference and each behavior description plus a fixed share, a
+	few percent off #soilSizeInMemory at 6 ns and without allocation instead of microseconds
+	and kilobytes. It depends on state that does not change while I am cached (a cached record
+	is replaced, not changed), so it answers the same every time. Needs #length, that is a
+	record read with #readFrom: or #readWithoutPayloadFrom:"
+	^ length
+		+ (references size * self class cacheWeightPerReference)
+		+ (behaviorDescriptions size * self class cacheWeightPerBehaviorDescription)
+		+ self class cacheWeightBase
 ]
 
 { #category : #accessing }

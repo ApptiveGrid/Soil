@@ -1,7 +1,7 @@
 "
 I am a store of object records with one byte budget, which any number of SoilRecordCacheAccess instances (one per segment) can share.
 
-A record lives in a slot, an index into parallel arrays. The weight of a record is measured once when it is entered and kept at the slot, so a record that changes afterwards cannot unbalance the total. When the budget does not fit a new record, a hand runs over the slots (CLOCK): a slot with its reference bit set loses the bit, any other goes. A new entry starts without its reference bit: it earns its protection with its first hit, so a record that was read once goes first. A record heavier than #maximumEntryWeight is never taken in. A closed access gives up all its slots at once, so a closed segment holds no memory.
+A record lives in a slot, an index into parallel arrays. A slot holds the record and its access only: the index of a record is its own #objectId index, its weight is asked of #computeWeight: (by default the record's #cacheWeight) when it is entered and again when it leaves. Both have to be the same, which holds because a cached record is replaced, never changed, and because the weight can only be set while the cache is empty. When the budget does not fit a new record, a hand runs over the slots (CLOCK): a slot with its reference bit set loses the bit, any other goes. A new entry starts without its reference bit: it earns its protection with its first hit, so a record that was read once goes first. A record heavier than #maximumEntryWeight is never taken in. A closed access gives up all its slots at once, so a closed segment holds no memory.
 
 My lock guards every structure, the directories of the accesses included. It is held shortly and never over a read. The lock of an access is always taken before mine, never the other way round.
 "
@@ -16,8 +16,6 @@ Class {
 		'totalWeight',
 		'records',
 		'owners',
-		'keys',
-		'weights',
 		'referenced',
 		'highWater',
 		'freeSlots',
@@ -44,6 +42,15 @@ SoilRecordCache >> capacity [
 	^ records size
 ]
 
+{ #category : #private }
+SoilRecordCache >> checkIndex: anIndex of: aRecord [
+	"the directory of an access is keyed by anIndex, and a slot is found again from the object
+	id of its record when it is released: the two must be the same"
+	aRecord objectId ifNil: [ ^ self error: 'a record without an object id cannot be cached' ].
+	aRecord objectId index = anIndex
+		ifFalse: [ ^ self error: 'the object id of the record does not match index ' , anIndex printString ]
+]
+
 { #category : #closing }
 SoilRecordCache >> closeAccess: anAccess [
 	"release all slots of anAccess at once and mark it closed"
@@ -59,7 +66,11 @@ SoilRecordCache >> computeWeight [
 
 { #category : #accessing }
 SoilRecordCache >> computeWeight: aBlockOrSymbol [
-	"answers the weight of a record in bytes, entered into the budget once"
+	"answers the weight of a record, in the unit of #maximumWeight:. A record is weighed when
+	it is entered and again when it leaves, no weight is kept at the slot, so the two must
+	give the same: it can only be set while I hold nothing, and it must depend on nothing
+	that changes while a record is cached"
+	self assert: self isEmpty description: 'the weight can only be changed while the cache is empty'.
 	computeWeight := aBlockOrSymbol
 ]
 
@@ -79,8 +90,6 @@ SoilRecordCache >> grow [
 	size := records size.
 	records := records , (Array new: size).
 	owners := owners , (Array new: size).
-	keys := keys , (Array new: size).
-	weights := weights , (Array new: size).
 	referenced := referenced , (ByteArray new: size)
 ]
 
@@ -95,8 +104,6 @@ SoilRecordCache >> initialCapacity: anInteger [
 	self assert: highWater = 0.
 	records := Array new: (anInteger max: 1).
 	owners := Array new: records size.
-	keys := Array new: records size.
-	weights := Array new: records size.
 	referenced := ByteArray new: records size
 ]
 
@@ -105,12 +112,17 @@ SoilRecordCache >> initialize [
 	super initialize.
 	mutex := Mutex new.
 	maximumWeight := 1000.
-	computeWeight := [ :each | 1 ].
+	computeWeight := #cacheWeight.
 	totalWeight := 0.
 	highWater := 0.
 	hand := 0.
 	freeSlots := OrderedCollection new.
 	self initialCapacity: 64
+]
+
+{ #category : #testing }
+SoilRecordCache >> isEmpty [
+	^ self size = 0
 ]
 
 { #category : #accessing }
@@ -152,12 +164,12 @@ SoilRecordCache >> newAccessNamed: aString [
 
 { #category : #private }
 SoilRecordCache >> releaseSlot: aSlot [
-	(owners at: aSlot) forgetIndex: (keys at: aSlot).
-	totalWeight := totalWeight - (weights at: aSlot).
+	| record |
+	record := records at: aSlot.
+	(owners at: aSlot) forgetIndex: record objectId index.
+	totalWeight := totalWeight - (self weightOf: record).
 	records at: aSlot put: nil.
 	owners at: aSlot put: nil.
-	keys at: aSlot put: nil.
-	weights at: aSlot put: nil.
 	freeSlots add: aSlot
 ]
 
@@ -176,6 +188,7 @@ SoilRecordCache >> size [
 SoilRecordCache >> store: aRecord at: anIndex for: anAccess weight: aWeight [
 	"enter aRecord for anAccess and answer whether it was taken in. The entry of the same
 	index goes first, also when aRecord is refused for its weight"
+	self checkIndex: anIndex of: aRecord.
 	^ mutex critical: [ | slot |
 		anAccess isClosed ifTrue: [ ^ false ].
 		(anAccess slotAt: anIndex) ifNotNil: [ :old | self releaseSlot: old ].
@@ -184,8 +197,6 @@ SoilRecordCache >> store: aRecord at: anIndex for: anAccess weight: aWeight [
 		slot := self takeFreeSlot.
 		records at: slot put: aRecord.
 		owners at: slot put: anAccess.
-		keys at: slot put: anIndex.
-		weights at: slot put: aWeight.
 		referenced at: slot put: 0.
 		anAccess slotAt: anIndex put: slot.
 		totalWeight := totalWeight + aWeight.
