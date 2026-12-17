@@ -26,11 +26,13 @@ SoilFreePageTest >> testAFullPageFitsItsPageSize [
 
 { #category : #tests }
 SoilFreePageTest >> testAFullPageIsFilled [
-	"a page index more would not fit: the page code, next, the count of 2 bytes and
-	4 bytes for each page index"
-	#( 4096 512 ) do: [ :pageSize | | page |
+	"a page index more would not fit: what is written of a full page, and the 4 bytes
+	of one more page index, are more than the page size. Measured on the written
+	bytes, so the test does not repeat the formula of #hasRoom"
+	#( 4096 512 ) do: [ :pageSize | | page bytes |
 		page := self fullPageOfSize: pageSize.
-		self assert: page headerSize + 2 + ((page pageIndexes size + 1) * 4) > pageSize ]
+		bytes := ByteArray streamContents: [ :stream | page writeOn: stream ].
+		self assert: bytes size + 4 > pageSize ]
 ]
 
 { #category : #tests }
