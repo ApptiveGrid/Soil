@@ -254,7 +254,7 @@ SoilCleanCodeTest >> testNoUnusedClasses [
 	| found  knownviolations |
 	found := self packageToCheck definedClasses reject: [ :class | class isUsed]. 
 	
-	knownviolations := #(SoilSkipListDictionary SoilBTreeDictionary SoilObjectVisitor SoilJournalConverter).
+	knownviolations := #(SoilSkipListDictionary SoilBTreeDictionary SoilJournalConverter).
 	found := found reject: [:class | knownviolations includes: class name  ].
 	
 	self 
