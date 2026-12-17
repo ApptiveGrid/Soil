@@ -65,11 +65,11 @@ SoilFileOwnership >> isHeld [
 { #category : #private }
 SoilFileOwnership >> lockFile [
 	"open the file and lock all of it, in this image's registry and in the file system
-	(from 0 to 0 is length 0, which fcntl takes as the whole file and beyond). Answers
+	(length 0 in the file, which fcntl takes as the whole file and beyond). Answers
 	false if another process holds it; the stream stays open then, to read who that is"
 	path exists ifFalse: [ path ensureCreateFile ].
 	stream := (SoilLockableStream path: path) lockInImageAndInFile.
-	^ [ stream lockFrom: 0 to: 0 for: self.
+	^ [ stream lockWholeFileFor: self.
 	    true ]
 		on: SoilAlreadyLocked
 		do: [ :error | false ]
@@ -87,7 +87,7 @@ SoilFileOwnership >> ownerInImage [
 	Asked before the file is opened, see the class comment"
 	| lock |
 	lock := (SoilFileLockRegistry forPath: path)
-		lockConflictingWith: (SoilRangeLock from: 0 to: 0 context: self)
+		lockConflictingWith: (SoilRangeLock wholeFileContext: self)
 		ifNone: [ nil ].
 	^ lock ifNotNil: [ lock context owner ]
 ]

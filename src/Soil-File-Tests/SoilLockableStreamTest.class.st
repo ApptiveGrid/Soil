@@ -78,13 +78,6 @@ SoilLockableStreamTest >> testFileLockCoversTheWholeRange [
 ]
 
 { #category : #tests }
-SoilLockableStreamTest >> testFileLockFromZeroToZeroIsTheWholeFile [
-	"from 0 to 0 asks for the whole file and beyond, which the file system takes as
-	length 0. Appending and owning a file lock it that way"
-	self assert: (SoilRangeLock from: 0 to: 0 context: Object new) fileLockLength equals: 0
-]
-
-{ #category : #tests }
 SoilLockableStreamTest >> testFileLockOfOneByteIsOneByte [
 	"a file lock of length 0 is one over the whole file from where it starts: a lock of
 	one byte must not become that"
@@ -92,16 +85,21 @@ SoilLockableStreamTest >> testFileLockOfOneByteIsOneByte [
 ]
 
 { #category : #tests }
-SoilLockableStreamTest >> testFileUnlockGivesBackWhatWasLocked [
-	"locked in the file as well: unlocking takes the same length the lock took, so the
-	lock is found and let go of"
-	| context |
-	context := Object new.
-	stream := (SoilLockableStream path: self path) lockInImageAndInFile.
-	stream nextPutAll: 'hello world'; flush.
-	stream lockFrom: 2 length: 8 for: context.
-	stream unlockFrom: 2 to: 9 for: context.
-	self assertEmpty: stream locks
+SoilLockableStreamTest >> testFileLockOfTheFirstByteIsOneByte [
+	"the range 0 to 0 is the first byte. Only a lock that says it is over the whole
+	file gets length 0"
+	self assert: (SoilRangeLock from: 0 length: 1 context: Object new) fileLockLength equals: 1.
+	self deny: (SoilRangeLock from: 0 length: 1 context: Object new) isWholeFile
+]
+
+{ #category : #tests }
+SoilLockableStreamTest >> testFileLockOfTheWholeFileHasLengthZero [
+	"length 0 asks the file system for the whole file and beyond. Appending and owning
+	a file lock it that way"
+	| lock |
+	lock := SoilRangeLock wholeFileContext: Object new.
+	self assert: lock isWholeFile.
+	self assert: lock fileLockLength equals: 0
 ]
 
 { #category : #tests }
@@ -145,4 +143,19 @@ SoilLockableStreamTest >> testMemoryUnlock [
 	stream lockFrom: 7 to: 12 for: objA.
 	stream unlockFrom: 7 to: 12 for: objA.
 	self assert: stream locks isEmpty .
+]
+
+{ #category : #tests }
+SoilLockableStreamTest >> testUnlockRemovesTheLockFromTheStream [
+	"what the operating system does with the unlock cannot be seen from here: fcntl locks
+	belong to the process, and the locks of one process never conflict with each other.
+	It takes a second process to see that the file lock is gone. This test sees the
+	stream's side only: the lock is found by its range, and the stream forgets it"
+	| context |
+	context := Object new.
+	stream := (SoilLockableStream path: self path) lockInImageAndInFile.
+	stream nextPutAll: 'hello world'; flush.
+	stream lockFrom: 2 length: 8 for: context.
+	stream unlockFrom: 2 to: 9 for: context.
+	self assertEmpty: stream locks
 ]

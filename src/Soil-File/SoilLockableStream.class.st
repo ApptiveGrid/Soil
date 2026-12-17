@@ -114,7 +114,7 @@ SoilLockableStream >> isOpen [
 
 { #category : #locking }
 SoilLockableStream >> lockAppendingFor: lockContext [
-	^ self registerLock: (self lockClass from: 0 to: 0 context: lockContext)
+	^ self lockWholeFileFor: lockContext
 
 ]
 
@@ -148,6 +148,12 @@ SoilLockableStream >> lockInImageAndInFile [
 SoilLockableStream >> lockOnlyInImage [
 	imageLocked := true.
 	fileLocked := false.
+]
+
+{ #category : #locking }
+SoilLockableStream >> lockWholeFileFor: lockContext [
+	"the whole file and beyond, which covers appending as well"
+	^ self registerLock: (self lockClass wholeFileContext: lockContext)
 ]
 
 { #category : #accessing }
@@ -255,19 +261,23 @@ SoilLockableStream >> truncate: anInteger [
 ]
 
 { #category : #locking }
-SoilLockableStream >> unlockFrom: from to: to for: lockContext [ 
-	
-	| lock |
-	lock := locks 
-		detect: [ :each | 
-			(each from = from) and: [ (each to = to) and: [ each context = lockContext ] ] ]
-		ifNone: [ NotFound signal: 'cannot find lock' ].
-	"a closed file has no lock left to give back: the operating system dropped it with
+SoilLockableStream >> unlock: aLock [
+	"give back in the file what the lock took there, with the same length.
+	A closed file has no lock left to give back: the operating system dropped it with
 	the file. It happens when the file stream finalizes itself before me in the same
 	garbage collection, and my #finalize then releases the locks on a closed file"
 	fileStream wrappedStream closed ifFalse: [
-		fileStream wrappedStream unlockAt: from length: lock fileLockLength ].
-	locks remove: lock
+		fileStream wrappedStream unlockAt: aLock from length: aLock fileLockLength ].
+	locks remove: aLock
+]
+
+{ #category : #locking }
+SoilLockableStream >> unlockFrom: from to: to for: lockContext [ 
+	
+	self unlock: (locks 
+		detect: [ :each | 
+			(each from = from) and: [ (each to = to) and: [ each context = lockContext ] ] ]
+		ifNone: [ NotFound signal: 'cannot find lock' ])
 ]
 
 { #category : #reading }
