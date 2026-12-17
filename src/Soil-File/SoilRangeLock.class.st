@@ -6,7 +6,8 @@ Class {
 		'to',
 		'context',
 		'stream',
-		'registry'
+		'registry',
+		'wholeFile'
 	],
 	#category : #'Soil-File'
 }
@@ -25,6 +26,21 @@ SoilRangeLock class >> from: from to: to context: lockContext [
 		from: from;
 		to: to;
 		context: lockContext 
+]
+
+{ #category : #'instance creation' }
+SoilRangeLock class >> wholeFileContext: lockContext [
+	"a lock over the whole file and beyond, so appending is covered too. In the file
+	system it is length 0 from 0. In memory it stays the range 0 to 0, as it always
+	was: it conflicts there only with locks on the first byte"
+	^ (self from: 0 to: 0 context: lockContext)
+		beWholeFile;
+		yourself
+]
+
+{ #category : #initialization }
+SoilRangeLock >> beWholeFile [
+	wholeFile := true
 ]
 
 { #category : #testing }
@@ -48,6 +64,20 @@ SoilRangeLock >> context [
 SoilRangeLock >> context: anObject [
 
 	context := anObject
+]
+
+{ #category : #locking }
+SoilRangeLock >> fileLockLength [
+	"the number of bytes to lock in the file. The range is inclusive, from and to are
+	both in it, so it is one longer than to - from. Taking one byte less left a gap
+	between neighbouring locks: the operating system cannot merge locks with gaps,
+	and taking one got slower with every lock held, see issue #632.
+	A lock over the whole file is the exception: length 0 asks the file system for the
+	whole file and beyond, see class>>#wholeFileContext:. It is said so explicitly and
+	not read from the range, because the range 0 to 0 is also a lock of the first byte"
+
+	self isWholeFile ifTrue: [ ^ 0 ].
+	^ to - from + 1
 ]
 
 { #category : #accessing }
@@ -77,6 +107,11 @@ SoilRangeLock >> isFrom: aFrom to: aTo for: contextObject [
 	^ from = aFrom and: [ to = aTo and: [ context = contextObject ] ]
 ]
 
+{ #category : #testing }
+SoilRangeLock >> isWholeFile [
+	^ wholeFile == true
+]
+
 { #category : #locking }
 SoilRangeLock >> lockInMemory: aLockRegistry [ 
 	aLockRegistry addLock: self 
@@ -86,9 +121,9 @@ SoilRangeLock >> lockInMemory: aLockRegistry [
 { #category : #locking }
 SoilRangeLock >> lockOn: aStream [ 
 	stream := aStream.
-	(stream fileStream lockAt: from length: to - from) ifFalse: [ 
+	(stream fileStream lockAt: from length: self fileLockLength) ifFalse: [ 
 		SoilAlreadyLocked signal: 'cannot file lock <', self asString, '> because there is a file lock present on disk'
-	] 
+	]
 ]
 
 { #category : #printing }
@@ -119,7 +154,7 @@ SoilRangeLock >> registry: anObject [
 { #category : #initialization }
 SoilRangeLock >> release [ 
 	stream ifNotNil: [ 
-		stream unlockFrom: from to: to for: context.
+		stream unlock: self.
 		stream := nil ].
 	registry ifNotNil: [ 
 		registry removeLock: self.
