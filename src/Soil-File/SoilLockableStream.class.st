@@ -266,9 +266,8 @@ SoilLockableStream >> unlockFrom: from to: to for: lockContext [
 	the file. It happens when the file stream finalizes itself before me in the same
 	garbage collection, and my #finalize then releases the locks on a closed file"
 	fileStream wrappedStream closed ifFalse: [
-		fileStream wrappedStream unlockAt: from length: to - from ].
+		fileStream wrappedStream unlockAt: from length: lock fileLockLength ].
 	locks remove: lock
-	
 ]
 
 { #category : #reading }

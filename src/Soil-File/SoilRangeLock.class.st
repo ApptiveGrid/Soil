@@ -50,6 +50,19 @@ SoilRangeLock >> context: anObject [
 	context := anObject
 ]
 
+{ #category : #locking }
+SoilRangeLock >> fileLockLength [
+	"the number of bytes to lock in the file. The range is inclusive, from and to are
+	both in it, so it is one longer than to - from. Taking one byte less left a gap
+	between neighbouring locks: the operating system cannot merge locks with gaps,
+	and taking one got slower with every lock held, see issue #632.
+	From 0 to 0 is the exception: length 0 asks the file system for the whole file and
+	beyond, see SoilLockableStream>>#lockAppendingFor: and SoilFileOwnership>>#lockFile"
+
+	(from = 0 and: [ to = 0 ]) ifTrue: [ ^ 0 ].
+	^ to - from + 1
+]
+
 { #category : #accessing }
 SoilRangeLock >> from [
 
@@ -86,9 +99,9 @@ SoilRangeLock >> lockInMemory: aLockRegistry [
 { #category : #locking }
 SoilRangeLock >> lockOn: aStream [ 
 	stream := aStream.
-	(stream fileStream lockAt: from length: to - from) ifFalse: [ 
+	(stream fileStream lockAt: from length: self fileLockLength) ifFalse: [ 
 		SoilAlreadyLocked signal: 'cannot file lock <', self asString, '> because there is a file lock present on disk'
-	] 
+	]
 ]
 
 { #category : #printing }

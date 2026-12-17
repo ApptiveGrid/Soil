@@ -69,6 +69,42 @@ SoilLockableStreamTest >> testCloseAfterTheFileWasClosedReleasesTheLocks [
 ]
 
 { #category : #tests }
+SoilLockableStreamTest >> testFileLockCoversTheWholeRange [
+	"from and to are both in the range: a lock of 8 bytes locks 8 bytes in the file.
+	One byte less left a gap between neighbouring locks, which the operating system
+	cannot merge, and every lock taken made the next one slower, see issue #632"
+	self assert: (SoilRangeLock from: 100 length: 8 context: Object new) fileLockLength equals: 8.
+	self assert: (SoilRangeLock from: 7 to: 12 context: Object new) fileLockLength equals: 6
+]
+
+{ #category : #tests }
+SoilLockableStreamTest >> testFileLockFromZeroToZeroIsTheWholeFile [
+	"from 0 to 0 asks for the whole file and beyond, which the file system takes as
+	length 0. Appending and owning a file lock it that way"
+	self assert: (SoilRangeLock from: 0 to: 0 context: Object new) fileLockLength equals: 0
+]
+
+{ #category : #tests }
+SoilLockableStreamTest >> testFileLockOfOneByteIsOneByte [
+	"a file lock of length 0 is one over the whole file from where it starts: a lock of
+	one byte must not become that"
+	self assert: (SoilRangeLock from: 200 length: 1 context: Object new) fileLockLength equals: 1
+]
+
+{ #category : #tests }
+SoilLockableStreamTest >> testFileUnlockGivesBackWhatWasLocked [
+	"locked in the file as well: unlocking takes the same length the lock took, so the
+	lock is found and let go of"
+	| context |
+	context := Object new.
+	stream := (SoilLockableStream path: self path) lockInImageAndInFile.
+	stream nextPutAll: 'hello world'; flush.
+	stream lockFrom: 2 length: 8 for: context.
+	stream unlockFrom: 2 to: 9 for: context.
+	self assertEmpty: stream locks
+]
+
+{ #category : #tests }
 SoilLockableStreamTest >> testMemoryLock [
 	| objA objB registry |
 	objA := Object new.
