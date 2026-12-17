@@ -2,9 +2,11 @@ Class {
 	#name : #SoilFileLockRegistry,
 	#superclass : #Object,
 	#instVars : [
-		'locks',
 		'semaphore',
-		'path'
+		'path',
+		'buckets',
+		'wideLocks',
+		'numberOfLocks'
 	],
 	#classInstVars : [
 		'registries',
@@ -47,27 +49,100 @@ SoilFileLockRegistry class >> reset [
 SoilFileLockRegistry >> addLock: aLock [
 	aLock registry: self.
 	^ semaphore critical: [  
-		locks 
-			detect: [:lock | lock conflictsWith: aLock ]
-			ifFound: [:lock | SoilAlreadyLocked signal: 'cannot memory lock <', aLock printString, '> because is locked by  <', lock printString,'>'  ].
-		locks add: aLock ]
-	
+		(self basicLockConflictingWith: aLock ifNone: [ nil ]) ifNotNil: [ :lock | 
+			SoilAlreadyLocked signal: 'cannot memory lock <', aLock printString, '> because is locked by  <', lock printString,'>'  ].
+		self basicAdd: aLock ]
+]
+
+{ #category : #private }
+SoilFileLockRegistry >> basicAdd: aLock [
+	(self isWideFrom: aLock from to: aLock to)
+		ifTrue: [ wideLocks add: aLock ]
+		ifFalse: [
+			self bucketIndexesFrom: aLock from to: aLock to do: [ :index |
+				(buckets at: index ifAbsentPut: [ OrderedCollection new ]) add: aLock ] ].
+	numberOfLocks := numberOfLocks + 1.
+	^ aLock
+]
+
+{ #category : #private }
+SoilFileLockRegistry >> basicLockConflictingWith: aLock ifNone: aBlock [
+	"two ranges that intersect have a byte in common, and both are in the bucket of that
+	byte - unless one is wide: the wide locks are always checked, and a wide lock asking
+	is checked against all"
+	wideLocks do: [ :lock | (lock conflictsWith: aLock) ifTrue: [ ^ lock ] ].
+	(self isWideFrom: aLock from to: aLock to)
+		ifTrue: [
+			buckets do: [ :bucket |
+				bucket do: [ :lock | (lock conflictsWith: aLock) ifTrue: [ ^ lock ] ] ] ]
+		ifFalse: [
+			self bucketIndexesFrom: aLock from to: aLock to do: [ :index |
+				(buckets at: index ifAbsent: nil) ifNotNil: [ :bucket |
+					bucket do: [ :lock | (lock conflictsWith: aLock) ifTrue: [ ^ lock ] ] ] ] ].
+	^ aBlock value
+]
+
+{ #category : #private }
+SoilFileLockRegistry >> basicLockFrom: from to: to for: contextObject ifNone: aBlock [
+	"a lock of exactly this range is in the bucket where the range starts, or with the
+	wide locks"
+	| candidates |
+	candidates := (self isWideFrom: from to: to)
+		ifTrue: [ wideLocks ]
+		ifFalse: [ buckets at: (from min: to) // self bucketSize ifAbsent: [ ^ aBlock value ] ].
+	^ candidates
+		detect: [ :each | each isFrom: from to: to for: contextObject ]
+		ifNone: aBlock
+]
+
+{ #category : #private }
+SoilFileLockRegistry >> basicRemove: aLock [
+	"a lock that is not here is an error, as #remove: of a collection makes it"
+	(self isWideFrom: aLock from to: aLock to)
+		ifTrue: [ wideLocks remove: aLock ]
+		ifFalse: [
+			self bucketIndexesFrom: aLock from to: aLock to do: [ :index | | bucket |
+				bucket := buckets at: index ifAbsent: [ ^ NotFound signalFor: aLock ].
+				bucket remove: aLock.
+				bucket isEmpty ifTrue: [ buckets removeKey: index ] ] ].
+	numberOfLocks := numberOfLocks - 1.
+	^ aLock
+]
+
+{ #category : #private }
+SoilFileLockRegistry >> bucketIndexesFrom: from to: to do: aBlock [
+	"from and to are taken whichever way round they come: a lock of length 0 has
+	to one before from"
+	(from min: to) // self bucketSize to: (from max: to) // self bucketSize do: aBlock
+]
+
+{ #category : #private }
+SoilFileLockRegistry >> bucketSize [
+	"the locks are kept in buckets of this many bytes of the file, so that a lock is only
+	checked against the locks near it, not against all of them, see issue #632. An object
+	index slot is 8 bytes, a bucket holds 8 of them"
+	^ 64
 ]
 
 { #category : #initialization }
 SoilFileLockRegistry >> initialize [ 
 	super initialize.
-	locks := OrderedCollection new.
+	buckets := Dictionary new.
+	wideLocks := OrderedCollection new.
+	numberOfLocks := 0.
 	semaphore := Semaphore forMutualExclusion
+]
+
+{ #category : #private }
+SoilFileLockRegistry >> isWideFrom: from to: to [
+	^ ((from max: to) // self bucketSize) - ((from min: to) // self bucketSize) >= self maxBucketsOfALock
 ]
 
 { #category : #accessing }
 SoilFileLockRegistry >> lockConflictingWith: aLock ifNone: aBlock [
 	"the lock that aLock would run into, without taking aLock"
 	^ semaphore critical: [
-		locks
-			detect: [ :lock | lock conflictsWith: aLock ]
-			ifNone: aBlock ]
+		self basicLockConflictingWith: aLock ifNone: aBlock ]
 ]
 
 { #category : #locking }
@@ -75,9 +150,16 @@ SoilFileLockRegistry >> lockFrom: from to: to for: currentLockingObject [
 	^ self addLock: (SoilRangeLock from: from to: to context: currentLockingObject)
 ]
 
+{ #category : #private }
+SoilFileLockRegistry >> maxBucketsOfALock [
+	"a lock over this many buckets or more is kept apart, in wideLocks, and checked
+	against every lock: it is rare, and putting it into all its buckets would cost more"
+	^ 16
+]
+
 { #category : #accessing }
 SoilFileLockRegistry >> numberOfLocks [
-	^ locks size
+	^ numberOfLocks
 ]
 
 { #category : #accessing }
@@ -95,21 +177,21 @@ SoilFileLockRegistry >> path: aStringOrFileReference [
 { #category : #printing }
 SoilFileLockRegistry >> printOn: aStream [ 
 	super printOn: aStream.
-	aStream << ' locks=' << locks size asString << ',path: ' << path asString 
+	aStream << ' locks=' << numberOfLocks asString << ',path: ' << path asString
 ]
 
 { #category : #removing }
 SoilFileLockRegistry >> removeLock: aSORangeLock [ 
 	semaphore critical: [ 
-		locks remove: aSORangeLock ]
+		self basicRemove: aSORangeLock ]
 ]
 
 { #category : #locking }
 SoilFileLockRegistry >> unlockFrom: from to: to for: contextObject [ 
 	| lock |
 	^ semaphore critical: [  
-		lock := locks 
-			detect: [ :each | each isFrom: from to: to for: contextObject ]
+		lock := self
+			basicLockFrom: from to: to for: contextObject
 			ifNone: [ SoilLockNotFound signal: 'cannot find lock from ', from asString, ' to ', to asString , ' for ', contextObject asString ].
-		locks remove: lock ]
+		self basicRemove: lock ]
 ]
