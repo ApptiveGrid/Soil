@@ -103,7 +103,7 @@ SoilRecordCacheTest >> testCloseWaitsForLoadingMiss [
 	[ access close. closed signal ] fork.
 	"close waits on the lock of the access, held over the read"
 	Processor yield.
-	self assert: (closed waitTimeoutSeconds: 0) not.
+	self deny: closed isSignaled.
 	gate signal.
 	self assert: (done waitTimeoutSeconds: 2) not.
 	self assert: (closed waitTimeoutSeconds: 2) not.
