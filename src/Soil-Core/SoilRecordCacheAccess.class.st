@@ -1,7 +1,7 @@
 "
 I am the cache of one segment: the way into a SoilRecordCache, which may be shared with other accesses. Together with an object index I stand for an object id; my directory maps the index to a slot of the cache.
 
-A hit takes the lock of the cache only. A miss, a write-through, #removeAll and #close take my own lock first, and the lock of the cache inside it, never the other way round. My lock is held over the read of a miss, so a write-through of the same index waits for it and enters its record after the reader's.
+A hit takes the lock of the cache only. A miss, a write-through, #removeAll and #close take my own lock first, and the lock of the cache inside it, never the other way round. #close gives all my slots back at once; a closed access caches nothing and passes misses and writes through. My lock is held over the read of a miss, so a write-through of the same index waits for it and enters its record after the reader's.
 "
 Class {
 	#name : #SoilRecordCacheAccess,
@@ -51,14 +51,14 @@ SoilRecordCacheAccess >> cache [
 
 { #category : #closing }
 SoilRecordCacheAccess >> close [
-	"my slots stay in the cache until its hand reaches them, then they go first"
-	mutex critical: [ cache abandon: self ]
+	"give all my slots back at once. Waits for a read in progress; closing twice is harmless"
+	mutex critical: [ cache closeAccess: self ]
 ]
 
 { #category : #private }
 SoilRecordCacheAccess >> forgetIndex: anIndex [
 	"only with the lock of the cache"
-	directory ifNotNil: [ directory removeKey: anIndex ifAbsent: [ nil ] ]
+	directory removeKey: anIndex ifAbsent: [ nil ]
 ]
 
 { #category : #testing }
@@ -73,9 +73,8 @@ SoilRecordCacheAccess >> isClosed [
 
 { #category : #private }
 SoilRecordCacheAccess >> markClosed [
-	"only with the lock of the cache"
-	closed := true.
-	directory := nil
+	"only with the lock of the cache, after the slots are released"
+	closed := true
 ]
 
 { #category : #accessing }
@@ -100,13 +99,13 @@ SoilRecordCacheAccess >> setCache: aSoilRecordCache name: aString [
 { #category : #accessing }
 SoilRecordCacheAccess >> size [
 	"the number of records held for me"
-	^ cache critical: [ directory ifNil: [ 0 ] ifNotNil: [ directory size ] ]
+	^ cache critical: [ directory size ]
 ]
 
 { #category : #private }
 SoilRecordCacheAccess >> slotAt: anIndex [
 	"only with the lock of the cache"
-	^ directory ifNotNil: [ directory at: anIndex ifAbsent: [ nil ] ]
+	^ directory at: anIndex ifAbsent: [ nil ]
 ]
 
 { #category : #private }
@@ -118,5 +117,5 @@ SoilRecordCacheAccess >> slotAt: anIndex put: aSlot [
 { #category : #private }
 SoilRecordCacheAccess >> slots [
 	"only with the lock of the cache"
-	^ directory ifNil: [ #() ] ifNotNil: [ directory values ]
+	^ directory values
 ]

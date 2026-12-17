@@ -53,29 +53,64 @@ SoilRecordCacheTest >> testBlockThatRaisesEntersNothing [
 ]
 
 { #category : #tests }
-SoilRecordCacheTest >> testClosedAccessGoesFirst [
+SoilRecordCacheTest >> testCloseReleasesAtOnce [
 	| other mine |
 	other := cache newAccessNamed: 'b'.
 	1 to: 2 do: [ :each | access at: each put: (self record: 1) ].
 	3 to: 4 do: [ :each | other at: each put: (self record: 1) ].
-	"hits protect the entries of the open access"
-	3 to: 4 do: [ :each | other at: each ifAbsentPut: [ self fail ] ].
 	access close.
 	self assert: access isClosed.
 	self assert: access size equals: 0.
-	"until the hand reaches them its slots still count"
-	self assert: cache size equals: 4.
-	self assert: cache totalWeight equals: 4.
+	"no hand run is needed: weight and slots are free at once"
+	self assert: cache size equals: 2.
+	self assert: cache totalWeight equals: 2.
+	"the other access reuses the freed slots without evicting"
 	other at: 5 put: (self record: 1).
 	other at: 6 put: (self record: 1).
 	3 to: 6 do: [ :each | self assert: (other includesKey: each) ].
 	self assert: cache size equals: 4.
 	self assert: cache totalWeight equals: 4.
+	self assert: cache capacity equals: 4.
 	"a closed access passes through"
 	mine := self record: 1.
 	self assert: (access at: 9 ifAbsentPut: [ mine ]) identicalTo: mine.
 	access at: 10 put: mine.
+	self deny: (access includesKey: 9).
 	self assert: cache size equals: 4
+]
+
+{ #category : #tests }
+SoilRecordCacheTest >> testCloseTwice [
+	access at: 1 put: (self record: 1).
+	access close.
+	access close.
+	self assert: access isClosed.
+	self assert: cache size equals: 0.
+	self assert: cache totalWeight equals: 0
+]
+
+{ #category : #tests }
+SoilRecordCacheTest >> testCloseWaitsForLoadingMiss [
+	| started gate done closed |
+	started := Semaphore new.
+	gate := Semaphore new.
+	done := Semaphore new.
+	closed := Semaphore new.
+	access at: 2 put: (self record: 1).
+	[ access at: 1 ifAbsentPut: [ started signal. gate wait. self record: 1 ].
+		done signal ] fork.
+	started wait.
+	[ access close. closed signal ] fork.
+	"close waits on the lock of the access, held over the read"
+	Processor yield.
+	self assert: (closed waitTimeoutSeconds: 0) not.
+	gate signal.
+	self assert: (done waitTimeoutSeconds: 2) not.
+	self assert: (closed waitTimeoutSeconds: 2) not.
+	self assert: access isClosed.
+	self assert: cache size equals: 0.
+	self assert: cache totalWeight equals: 0.
+	self deny: (access includesKey: 1)
 ]
 
 { #category : #tests }
@@ -226,6 +261,16 @@ SoilRecordCacheTest >> testRemoveAll [
 	self assert: cache size equals: 0.
 	self assert: cache totalWeight equals: 0.
 	self deny: (access includesKey: 1)
+]
+
+{ #category : #tests }
+SoilRecordCacheTest >> testRemoveAllAfterClose [
+	access at: 1 put: (self record: 1).
+	access close.
+	access removeAll.
+	self assert: access size equals: 0.
+	self assert: cache size equals: 0.
+	self assert: cache totalWeight equals: 0
 ]
 
 { #category : #tests }

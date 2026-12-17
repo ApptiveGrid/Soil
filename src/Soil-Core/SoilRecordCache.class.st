@@ -1,7 +1,7 @@
 "
 I am a store of object records with one byte budget, which any number of SoilRecordCacheAccess instances (one per segment) can share.
 
-A record lives in a slot, an index into parallel arrays. The weight of a record is measured once when it is entered and kept at the slot, so a record that changes afterwards cannot unbalance the total. When the budget does not fit a new record, a hand runs over the slots (CLOCK): a slot of a closed access goes at once, a slot with its reference bit set loses the bit, any other goes. A new entry starts without its reference bit: it earns its protection with its first hit, so a record that was read once goes first. A record heavier than #maximumEntryWeight is never taken in.
+A record lives in a slot, an index into parallel arrays. The weight of a record is measured once when it is entered and kept at the slot, so a record that changes afterwards cannot unbalance the total. When the budget does not fit a new record, a hand runs over the slots (CLOCK): a slot with its reference bit set loses the bit, any other goes. A new entry starts without its reference bit: it earns its protection with its first hit, so a record that was read once goes first. A record heavier than #maximumEntryWeight is never taken in. A closed access gives up all its slots at once, so a closed segment holds no memory.
 
 My lock guards every structure, the directories of the accesses included. It is held shortly and never over a read. The lock of an access is always taken before mine, never the other way round.
 "
@@ -26,12 +26,6 @@ Class {
 	#category : #'Soil-Core-Cache'
 }
 
-{ #category : #closing }
-SoilRecordCache >> abandon: anAccess [
-	"anAccess is closed: its directory goes, its slots stay until the hand reaches them"
-	mutex critical: [ anAccess markClosed ]
-]
-
 { #category : #testing }
 SoilRecordCache >> accepts: aWeight [
 	^ aWeight <= maximumWeight and: [ aWeight <= self maximumEntryWeight ]
@@ -41,14 +35,21 @@ SoilRecordCache >> accepts: aWeight [
 SoilRecordCache >> advanceHand [
 	hand := hand \\ highWater + 1.
 	(records at: hand) ifNil: [ ^ self ].
-	((owners at: hand) isClosed or: [ (referenced at: hand) = 0 ])
-		ifTrue: [ ^ self releaseSlot: hand ].
+	(referenced at: hand) = 0 ifTrue: [ ^ self releaseSlot: hand ].
 	referenced at: hand put: 0
 ]
 
 { #category : #accessing }
 SoilRecordCache >> capacity [
 	^ records size
+]
+
+{ #category : #closing }
+SoilRecordCache >> closeAccess: anAccess [
+	"release all slots of anAccess at once and mark it closed"
+	mutex critical: [
+		anAccess slots do: [ :each | self releaseSlot: each ].
+		anAccess markClosed ]
 ]
 
 { #category : #accessing }
@@ -167,7 +168,7 @@ SoilRecordCache >> removeAllOf: anAccess [
 
 { #category : #accessing }
 SoilRecordCache >> size [
-	"the number of slots in use, those of closed accesses included"
+	"the number of slots in use"
 	^ mutex critical: [ highWater - freeSlots size ]
 ]
 
