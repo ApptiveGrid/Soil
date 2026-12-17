@@ -59,6 +59,18 @@ SoilStandaloneSerializationTest >> testSerializationCleanBlockClosure [
 	self assert: materialized value equals: 3
 ]
 
+{ #category : #tests }
+SoilStandaloneSerializationTest >> testSerializationCleanBlockClosureWithGlobal [
+	"the value of a global is not stored: the block reads the global of the image"
+	<compilerOptions: #(+ optionCleanBlockClosure)>
+	| object materialized |
+	object := [ Smalltalk ].
+
+	materialized := object soilSerialize soilMaterialize.
+
+	self assert: materialized value identicalTo: Smalltalk
+]
+
 { #category : #'tests-layouts' }
 SoilStandaloneSerializationTest >> testSerializationCompiledMethodLayout [
 
@@ -97,6 +109,34 @@ SoilStandaloneSerializationTest >> testSerializationCompiledMethodLayoutCompiled
 	self assert: materialized bytecodes equals: object bytecodes.
  	self assert: materialized literals equals: object literals.
  	self assert: materialized class classLayout class equals: CompiledMethodLayout
+]
+
+{ #category : #tests }
+SoilStandaloneSerializationTest >> testSerializationCompiledMethodWithBlockWithClassVariable [
+	"a class variable is looked up in the class it belongs to, as the block is stored
+	without the method that would name the class"
+	| object materialized |
+	object := Color compiler compile: 'soilTest ^ [ ComponentMask ]'.
+
+	materialized := object soilSerialize soilMaterialize.
+
+	self
+		assert: (materialized valueWithReceiver: nil arguments: #()) value
+		equals: (Color classVariableNamed: #ComponentMask) value
+]
+
+{ #category : #tests }
+SoilStandaloneSerializationTest >> testSerializationCompiledMethodWithBlockWithGlobal [
+	"the block in a method is stored without the method it is in, but reads the
+	global of the image all the same"
+	| object materialized |
+	object := Object compiler compile: 'soilTest ^ [ Smalltalk ]'.
+
+	materialized := object soilSerialize soilMaterialize.
+
+	self
+		assert: (materialized valueWithReceiver: nil arguments: #()) value
+		identicalTo: Smalltalk
 ]
 
 { #category : #'tests-layouts' }
