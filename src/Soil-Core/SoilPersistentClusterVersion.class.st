@@ -12,7 +12,7 @@ Class {
 SoilPersistentClusterVersion class >> cacheWeightBase [
 	"bytes in memory of an empty record: the record, its object id and three empty collections.
 	One of the three constants of #cacheWeight. They were fitted against #soilSizeInMemory on
-	real databases (Soil Archiv, Global Cache, J and L), and SoilClusterVersionTest
+	real databases (Soil Archiv, Global Cache, J and K), and SoilClusterVersionTest
 	>> #testCacheWeightFollowsSoilSizeInMemory keeps them there: change them together"
 	^ 270
 ]
