@@ -32,9 +32,9 @@ SoilFreePage >> hasFreePages [
 
 { #category : #testing }
 SoilFreePage >> hasRoom [
-	| used |
-	used := self headerSize + pageIndexes size * 4 "page index".
-	^ used <= (self pageSize - 4 "page index")
+	"room for one more page index: the page is written as the header, a count of 2 bytes
+	and 4 bytes for each page index"
+	^ self headerSize + 2 + ((pageIndexes size + 1) * 4) <= self pageSize
 ]
 
 { #category : #utilities }
