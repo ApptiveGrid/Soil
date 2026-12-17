@@ -128,6 +128,7 @@ SoilMaterializer >> nextCompiledBlock11: aClass [
  	note: we omit the outer code here as we store clean blocks"
  	1 to: compiledBlock numLiterals - 1 do: [:i | 
  				compiledBlock literalAt: i put: self nextSoilObject ].			
+	self relookupLiteralVariablesOf: compiledBlock.
 
  	compiledBlock initialPC 
  		to: compiledBlock size
@@ -156,6 +157,7 @@ SoilMaterializer >> nextCompiledBlock12: aClass [
  	note: we omit the outer code here as we store clean blocks"
 	1 to: compiledBlock numLiterals - 1 do: [ :i |
 	compiledBlock literalAt: i put: self nextSoilObject ].
+	self relookupLiteralVariablesOf: compiledBlock.
 
 	compiledBlock initialPC to: compiledBlock size do: [ :index |
 	compiledBlock at: index put: self nextByte ].
@@ -390,6 +392,18 @@ SoilMaterializer >> registerObject: anObject [
 		soil notificationHandler objectMaterialized: anObject ].
 	objects add: anObject.
 	^ anObject 
+]
+
+{ #category : #reading }
+SoilMaterializer >> relookupLiteralVariablesOf: aCompiledBlock [
+	"literal variables come back without their values. Unlike a method, a block is
+	stored without the code it is in, so it has no class of its own to look them up
+	in: each variable is looked up where it lives. The last literal, the outer code,
+	is not stored"
+	1 to: aCompiledBlock numLiterals - 1 do: [ :index | | literal |
+		literal := aCompiledBlock literalAt: index.
+		(literal isKindOf: LiteralVariable) ifTrue: [
+			aCompiledBlock literalAt: index put: literal soilRelookup ] ]
 ]
 
 { #category : #accessing }
