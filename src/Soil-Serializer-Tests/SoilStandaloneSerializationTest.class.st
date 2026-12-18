@@ -10,11 +10,30 @@ Class {
 	#category : #'Soil-Serializer-Tests'
 }
 
+{ #category : #helpers }
+SoilStandaloneSerializationTest >> installVariableOwnerWith: sharedVariables [
+	^ (Object << #SoilTestVariableOwner
+		sharedVariables: sharedVariables;
+		package: 'Soil-Serializer-Tests') install
+]
+
 { #category : #running }
 SoilStandaloneSerializationTest >> setUp [
 	super setUp.
 	SoilTypeCodes initialize.
 
+]
+
+{ #category : #running }
+SoilStandaloneSerializationTest >> tearDown [
+	"the tests about variables that are gone leave nothing behind: no global, no class,
+	nothing undeclared"
+	(Smalltalk globals at: #SoilTestVariableOwner ifAbsent: [ nil ])
+		ifNotNil: [ :class | class removeFromSystem ].
+	Smalltalk globals removeKey: #SoilTestVanishingGlobal ifAbsent: [ ].
+	#( #SoilTestVanishingGlobal #SoilTestClassVariable #SoilTestVariableOwner ) do: [ :each |
+		Undeclared removeKey: each ifAbsent: [ ] ].
+	super tearDown
 ]
 
 { #category : #tests }
@@ -112,6 +131,25 @@ SoilStandaloneSerializationTest >> testSerializationCompiledMethodLayoutCompiled
 ]
 
 { #category : #tests }
+SoilStandaloneSerializationTest >> testSerializationCompiledMethodOfAClassThatIsGone [
+	"when the class of a method is gone, its variables, the class binding among them,
+	are undeclared instead of stopping the materialization"
+	| class method block materializedMethod materializedBlock |
+	class := self installVariableOwnerWith: { #SoilTestClassVariable }.
+	method := (class compiler compile: 'soilTest ^ SoilTestClassVariable') soilSerialize.
+	block := (class compiler compile: 'soilTest ^ [ SoilTestClassVariable ]') soilSerialize.
+	class removeFromSystem.
+
+	materializedMethod := method soilMaterialize.
+	materializedBlock := block soilMaterialize.
+
+	self assert: materializedMethod literals first isUndeclaredVariable.
+	self assert: materializedMethod classBinding isUndeclaredVariable.
+	self assert: (materializedMethod valueWithReceiver: nil arguments: #()) isNil.
+	self assert: (materializedBlock valueWithReceiver: nil arguments: #()) value isNil
+]
+
+{ #category : #tests }
 SoilStandaloneSerializationTest >> testSerializationCompiledMethodWithBlockWithClassVariable [
 	"a class variable is looked up in the class it belongs to, as the block is stored
 	without the method that would name the class"
@@ -139,6 +177,44 @@ SoilStandaloneSerializationTest >> testSerializationCompiledMethodWithBlockWithG
 		identicalTo: Smalltalk
 ]
 
+{ #category : #tests }
+SoilStandaloneSerializationTest >> testSerializationCompiledMethodWithBlockWithGlobalThatIsGone [
+	"a global the block reads that is not there is undeclared, and the block reads it
+	once it is defined again"
+	| object serialized materialized block |
+	Smalltalk globals at: #SoilTestVanishingGlobal put: 42.
+	object := Object compiler compile: 'soilTest ^ [ SoilTestVanishingGlobal ]'.
+	serialized := object soilSerialize.
+	Smalltalk globals removeKey: #SoilTestVanishingGlobal.
+
+	materialized := serialized soilMaterialize.
+
+	block := materialized valueWithReceiver: nil arguments: #().
+	self assert: block value isNil.
+	self assert: (Undeclared includesKey: #SoilTestVanishingGlobal).
+	Smalltalk globals at: #SoilTestVanishingGlobal put: 7.
+	self assert: block value equals: 7
+]
+
+{ #category : #tests }
+SoilStandaloneSerializationTest >> testSerializationCompiledMethodWithClassVariableThatIsGone [
+	"a class variable its class does not have any more is undeclared, in a block and in
+	a method"
+	| class method block materializedMethod materializedBlock |
+	class := self installVariableOwnerWith: { #SoilTestClassVariable }.
+	method := (class compiler compile: 'soilTest ^ SoilTestClassVariable') soilSerialize.
+	block := (class compiler compile: 'soilTest ^ [ SoilTestClassVariable ]') soilSerialize.
+	self installVariableOwnerWith: {}.
+
+	materializedBlock := block soilMaterialize.
+	self assert: (Undeclared includesKey: #SoilTestClassVariable).
+	self assert: (materializedBlock valueWithReceiver: nil arguments: #()) value isNil.
+
+	materializedMethod := method soilMaterialize.
+	self assert: materializedMethod literals first isUndeclaredVariable.
+	self assert: (materializedMethod valueWithReceiver: nil arguments: #()) isNil
+]
+
 { #category : #'tests-layouts' }
 SoilStandaloneSerializationTest >> testSerializationCompiledMethodWithGlobal [
 
@@ -160,6 +236,25 @@ SoilStandaloneSerializationTest >> testSerializationCompiledMethodWithGlobal [
 	self
 		assert: materialized class classLayout class
 		equals: CompiledMethodLayout
+]
+
+{ #category : #tests }
+SoilStandaloneSerializationTest >> testSerializationCompiledMethodWithGlobalThatIsGone [
+	"a global that is not there when the method is materialized is undeclared, and the
+	method reads it once it is defined again"
+	| object serialized materialized |
+	Smalltalk globals at: #SoilTestVanishingGlobal put: 42.
+	object := Object compiler compile: 'soilTest ^ SoilTestVanishingGlobal'.
+	serialized := object soilSerialize.
+	Smalltalk globals removeKey: #SoilTestVanishingGlobal.
+
+	materialized := serialized soilMaterialize.
+
+	"checked before the method runs: a literal that is nil would crash it"
+	self assert: materialized literals first isUndeclaredVariable.
+	self assert: (materialized valueWithReceiver: nil arguments: #()) isNil.
+	Smalltalk globals at: #SoilTestVanishingGlobal put: 7.
+	self assert: (materialized valueWithReceiver: nil arguments: #()) equals: 7
 ]
 
 { #category : #'test-blocks' }
