@@ -60,7 +60,7 @@ SoilMetrics >> metaRecordCacheMaximumSize [
 	| metaSegment |
 	metaSegment := soil objectRepository metaSegment.
 	^ (metaSegment isKindOf: SoilCachedObjectSegment)
-		ifTrue: [ (metaSegment cache instVarNamed: #weight) maximum ]
+		ifTrue: [ metaSegment cache maximumWeight ]
 		ifFalse: [ 0 ]
 ]
 
@@ -124,7 +124,7 @@ SoilMetrics >> objectRecordCacheHits [
 { #category : #metrics }
 SoilMetrics >> objectRecordCacheMaximumSize [
 	^ self cachedSegments 
-		ifNotEmpty: [:segments | (segments collect: [ :each | (each cache instVarNamed: #weight) maximum ]) sum ]
+		ifNotEmpty: [:segments | (segments collect: [ :each | each cache maximumWeight ]) sum ]
 		ifEmpty: 0
 	
 ]
