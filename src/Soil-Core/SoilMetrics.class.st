@@ -115,7 +115,7 @@ SoilMetrics >> objectRecordCacheAccesses [
 { #category : #metrics }
 SoilMetrics >> objectRecordCacheEvictions [
 	"records of this database that the hand took out, also when it was entering another one's"
-	^ self objectRecordCacheStatistics evictions
+	^ self cachedSegments inject: 0 into: [ :sum :each | sum + each cache statistics evictions ]
 ]
 
 { #category : #metrics }
@@ -123,12 +123,17 @@ SoilMetrics >> objectRecordCacheHitRatio [
 	"hits per read over all the cached segments, from the sums of hits and misses. The mean of
 	the ratios of the segments, which this answered before, counted a segment with a handful
 	of reads as much as one with millions"
-	^ self objectRecordCacheStatistics hitRatio
+	| hits reads |
+	hits := self objectRecordCacheHits.
+	reads := hits + self objectRecordCacheMisses.
+	^ reads = 0
+		ifTrue: [ 0 ]
+		ifFalse: [ hits / reads asFloat ]
 ]
 
 { #category : #metrics }
 SoilMetrics >> objectRecordCacheHits [
-	^ self objectRecordCacheStatistics hits
+	^ self cachedSegments inject: 0 into: [ :sum :each | sum + each cache statistics hits ]
 ]
 
 { #category : #metrics }
@@ -141,24 +146,24 @@ SoilMetrics >> objectRecordCacheMaximumSize [
 { #category : #metrics }
 SoilMetrics >> objectRecordCacheMissDurations [
 	"the number of timed loads, to divide #objectRecordCacheMissMicroseconds by"
-	^ self objectRecordCacheStatistics missDurations
+	^ self cachedSegments inject: 0 into: [ :sum :each | sum + each cache statistics missDurations ]
 ]
 
 { #category : #metrics }
 SoilMetrics >> objectRecordCacheMissMicroseconds [
 	"the time the loads of misses took, summed, in microseconds"
-	^ self objectRecordCacheStatistics missMicroseconds
+	^ self cachedSegments inject: 0 into: [ :sum :each | sum + each cache statistics missMicroseconds ]
 ]
 
 { #category : #metrics }
 SoilMetrics >> objectRecordCacheMisses [
-	^ self objectRecordCacheStatistics misses
+	^ self cachedSegments inject: 0 into: [ :sum :each | sum + each cache statistics misses ]
 ]
 
 { #category : #metrics }
 SoilMetrics >> objectRecordCacheRejections [
 	"records of this database that were not cached for their weight"
-	^ self objectRecordCacheStatistics rejections
+	^ self cachedSegments inject: 0 into: [ :sum :each | sum + each cache statistics rejections ]
 ]
 
 { #category : #metrics }
@@ -167,17 +172,6 @@ SoilMetrics >> objectRecordCacheSize [
 		ifNotEmpty: [:segments | (segments collect: [ :each | each cache size ]) sum ]
 		ifEmpty: 0
 	
-]
-
-{ #category : #metrics }
-SoilMetrics >> objectRecordCacheStatistics [
-	"the statistics of all the cached segments of this database added up, a new object. Read
-	without a lock, so the numbers of one segment may be a moment apart; for numbers that
-	belong together take #statistics of an access (#objectRecordCacheAccesses) and its #copy
-	inside SoilRecordCache>>#critical:"
-	^ self cachedSegments
-		inject: SoilRecordCacheAccessStatistics new
-		into: [ :sum :each | sum + each cache statistics ]
 ]
 
 { #category : #metrics }
@@ -206,7 +200,7 @@ SoilMetrics >> objectRecordCacheTotalWeight [
 { #category : #metrics }
 SoilMetrics >> objectRecordCacheWrites [
 	"write-throughs of this database's segments"
-	^ self objectRecordCacheStatistics writes
+	^ self cachedSegments inject: 0 into: [ :sum :each | sum + each cache statistics writes ]
 ]
 
 { #category : #metrics }

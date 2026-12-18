@@ -5,7 +5,7 @@ Who writes what, and under which lock (the fields are different, so no two proce
 - #countHit, #countEviction and #countRejection are written under the lock of the SoilRecordCache, which is held at those places anyway. A hit therefore pays for no lock of its own, and no allocation.
 - #countMiss, #countMissDuration: and #countWrite are written under the lock of the access.
 
-A reader that wants numbers that belong together takes a #copy while it holds the lock of the cache (SoilRecordCache>>#critical:). To start from zero, put a new instance in my place. #+ adds two of me up, for an embedder that sums over the segments of a database.
+A reader that wants numbers that belong together takes a #copy while it holds the lock of the cache (SoilRecordCache>>#critical:). To start from zero, put a new instance in my place.
 "
 Class {
 	#name : #SoilRecordCacheAccessStatistics,
@@ -21,19 +21,6 @@ Class {
 	],
 	#category : #'Soil-Core-Cache'
 }
-
-{ #category : #arithmetic }
-SoilRecordCacheAccessStatistics >> + aStatistics [
-	"a new one with the counts of both added"
-	^ self class new
-		setHits: hits + aStatistics hits
-		misses: misses + aStatistics misses
-		evictions: evictions + aStatistics evictions
-		rejections: rejections + aStatistics rejections
-		writes: writes + aStatistics writes
-		missDurations: missDurations + aStatistics missDurations
-		missMicroseconds: missMicroseconds + aStatistics missMicroseconds
-]
 
 { #category : #counting }
 SoilRecordCacheAccessStatistics >> countEviction [
@@ -96,7 +83,13 @@ SoilRecordCacheAccessStatistics >> hits [
 { #category : #initialization }
 SoilRecordCacheAccessStatistics >> initialize [
 	super initialize.
-	self setHits: 0 misses: 0 evictions: 0 rejections: 0 writes: 0 missDurations: 0 missMicroseconds: 0
+	hits := 0.
+	misses := 0.
+	evictions := 0.
+	rejections := 0.
+	writes := 0.
+	missDurations := 0.
+	missMicroseconds := 0
 ]
 
 { #category : #accessing }
@@ -121,17 +114,6 @@ SoilRecordCacheAccessStatistics >> misses [
 SoilRecordCacheAccessStatistics >> rejections [
 	"records that were not taken in for their weight, once for each attempt"
 	^ rejections
-]
-
-{ #category : #initialization }
-SoilRecordCacheAccessStatistics >> setHits: aHits misses: aMisses evictions: anEvictions rejections: aRejections writes: aWrites missDurations: aDurations missMicroseconds: aMicroseconds [
-	hits := aHits.
-	misses := aMisses.
-	evictions := anEvictions.
-	rejections := aRejections.
-	writes := aWrites.
-	missDurations := aDurations.
-	missMicroseconds := aMicroseconds
 ]
 
 { #category : #accessing }

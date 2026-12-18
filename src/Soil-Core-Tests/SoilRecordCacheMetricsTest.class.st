@@ -210,23 +210,6 @@ SoilRecordCacheMetricsTest >> testRejectionsAreCountedAtTheAccess [
 ]
 
 { #category : #tests }
-SoilRecordCacheMetricsTest >> testStatisticsAddUp [
-	| sum |
-	access at: 1 put: (self record: 1 at: 1).
-	access at: 1 ifAbsentPut: [ self fail ].
-	other at: 2 ifAbsentPut: [ self record: 1 at: 2 ].
-	sum := access statistics + other statistics.
-	self assert: sum hits equals: 1.
-	self assert: sum misses equals: 1.
-	self assert: sum writes equals: 1.
-	self assert: sum missDurations equals: 1.
-	"the sum is a new object, the counted ones are not touched"
-	self assert: access statistics hits equals: 1.
-	self assert: other statistics hits equals: 0.
-	self assert: (sum hitRatio - 0.5) abs < 1.0e-9
-]
-
-{ #category : #tests }
 SoilRecordCacheMetricsTest >> testStoreSlotsAndHand [
 	self assert: cache capacity equals: 4.
 	self assert: cache occupiedSlots equals: 0.
