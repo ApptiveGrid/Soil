@@ -193,16 +193,8 @@ SoilMaterializer >> nextCompiledMethod11: aClass [
 	1 to: compiledMethod numLiterals do: [ :i |		
 		compiledMethod literalAt: i put: self nextSoilObject ].
 	
-	
 	"LiteralVariables have been restored as new instances pointing to nil, we now do a pass to re-lookup. We have to do this as a second pass as the last literal encodes the class name we have to use to re-lookup"
-	
-	1 to: compiledMethod numLiterals do: [ :i |	 | literal className class |	
-		className :=  (compiledMethod literalAt: compiledMethod numLiterals) name.
-		class := Smalltalk globals at: className.
-		literal := compiledMethod literalAt: i.
-		(literal isKindOf: LiteralVariable) ifTrue: [ 
-			compiledMethod literalAt: i put: (class lookupVar: literal name).
-			 ]  ].
+	self relookupLiteralVariablesOfMethod: compiledMethod.
 
  	"then the bytecodes, we ignore the trailer for now"
  	compiledMethod initialPC 
@@ -234,16 +226,8 @@ SoilMaterializer >> nextCompiledMethod12: aClass [
 	1 to: compiledMethod numLiterals do: [ :i |		
 		compiledMethod literalAt: i put: self nextSoilObject ].
 	
-	
 	"LiteralVariables have been restored as new instances pointing to nil, we now do a pass to re-lookup. We have to do this as a second pass as the last literal encodes the class name we have to use to re-lookup"
-	
-	1 to: compiledMethod numLiterals do: [ :i |	 | literal className class |	
-		className :=  (compiledMethod literalAt: compiledMethod numLiterals) name.
-		class := Smalltalk globals at: className.
-		literal := compiledMethod literalAt: i.
-		(literal isKindOf: LiteralVariable) ifTrue: [ 
-			compiledMethod literalAt: i put: (class lookupVar: literal name).
-			 ]  ].
+	self relookupLiteralVariablesOfMethod: compiledMethod.
 
 	"then the bytecodes, we ignore the trailer for now"
 	compiledMethod initialPC 
@@ -395,6 +379,13 @@ SoilMaterializer >> registerObject: anObject [
 ]
 
 { #category : #reading }
+SoilMaterializer >> relookup: aLiteralVariable in: aClassOrNil [
+	aClassOrNil ifNotNil: [
+		(aClassOrNil lookupVar: aLiteralVariable name) ifNotNil: [ :found | ^ found ] ].
+	^ aLiteralVariable soilRelookup
+]
+
+{ #category : #reading }
 SoilMaterializer >> relookupLiteralVariablesOf: aCompiledBlock [
 	"literal variables come back without their values. Unlike a method, a block is
 	stored without the code it is in, so it has no class of its own to look them up
@@ -404,6 +395,24 @@ SoilMaterializer >> relookupLiteralVariablesOf: aCompiledBlock [
 		literal := aCompiledBlock literalAt: index.
 		(literal isKindOf: LiteralVariable) ifTrue: [
 			aCompiledBlock literalAt: index put: literal soilRelookup ] ]
+]
+
+{ #category : #reading }
+SoilMaterializer >> relookupLiteralVariablesOfMethod: aCompiledMethod [
+	"literal variables come back without their values. Each is looked up in the class of
+	the method, which the last literal names, as the compiler would. A variable the
+	class does not know, or every variable when the class is gone, is looked up where
+	it lives, and is undeclared if that fails too (see LiteralVariable>>#soilRelookup)"
+	| class |
+	class := Smalltalk globals
+		at: (aCompiledMethod literalAt: aCompiledMethod numLiterals) name
+		ifAbsent: [ nil ].
+	1 to: aCompiledMethod numLiterals do: [ :index | | literal |
+		literal := aCompiledMethod literalAt: index.
+		(literal isKindOf: LiteralVariable) ifTrue: [
+			aCompiledMethod
+				literalAt: index
+				put: (self relookup: literal in: class) ] ]
 ]
 
 { #category : #accessing }
