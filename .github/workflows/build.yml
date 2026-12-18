@@ -51,6 +51,9 @@ jobs:
     continue-on-error: true
     steps:
       - uses: actions/checkout@v2
+      # The Windows runners no longer have unzip, needed to download Pharo: https://github.com/actions/runner-images/issues/15504
+      - name: Install unzip
+        run: choco install unzip --yes --no-progress
       - uses: hpi-swa/setup-smalltalkCI@v1
         id: smalltalkci
         with:
