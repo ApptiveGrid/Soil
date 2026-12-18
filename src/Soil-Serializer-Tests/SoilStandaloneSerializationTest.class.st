@@ -132,8 +132,10 @@ SoilStandaloneSerializationTest >> testSerializationCompiledMethodLayoutCompiled
 
 { #category : #tests }
 SoilStandaloneSerializationTest >> testSerializationCompiledMethodOfAClassThatIsGone [
-	"when the class of a method is gone, its variables, the class binding among them,
-	are undeclared instead of stopping the materialization"
+	"when the class of a method is gone, its variables are undeclared instead of stopping
+	the materialization. The class binding is the one a removed class leaves in
+	Undeclared: an UndeclaredVariable in newer Pharo versions, its GlobalVariable in
+	Pharo 11"
 	| class method block materializedMethod materializedBlock |
 	class := self installVariableOwnerWith: { #SoilTestClassVariable }.
 	method := (class compiler compile: 'soilTest ^ SoilTestClassVariable') soilSerialize.
@@ -144,7 +146,9 @@ SoilStandaloneSerializationTest >> testSerializationCompiledMethodOfAClassThatIs
 	materializedBlock := block soilMaterialize.
 
 	self assert: materializedMethod literals first isUndeclaredVariable.
-	self assert: materializedMethod classBinding isUndeclaredVariable.
+	self
+		assert: materializedMethod classBinding
+		identicalTo: (Undeclared associationAt: #SoilTestVariableOwner).
 	self assert: (materializedMethod valueWithReceiver: nil arguments: #()) isNil.
 	self assert: (materializedBlock valueWithReceiver: nil arguments: #()) value isNil
 ]
