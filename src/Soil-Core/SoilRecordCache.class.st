@@ -7,7 +7,7 @@ My lock guards every structure, the directories of the accesses included. It is 
 
 I count what I do in a SoilRecordCacheStatistics, and each access counts what concerns it in a SoilRecordCacheAccessStatistics. Everything is counted where my lock is held anyway, so a hit pays for no extra lock and no allocation. I also keep an epoch, which the embedder advances from outside (#advanceEpoch, about once a minute; I start no process), and each slot remembers the epoch of its last use. #ageHistogram reads that: it answers, for each access and each age class, how many records and how much weight have not been used for that long.
 
-Entries into my lock that find it taken are counted (SoilRecordCacheStatistics>>#contendedEntries). A Mutex has no hook for that, so my lock is a SoilRecordCacheMutex, which can be asked #isOwned, and an entry asks it first. That costs one send and nothing else, and it is exact for what matters: a process that finds the lock owned either waits, or the owner was preempted by a process of higher priority, which is the one case where the lock is held across a switch.
+Entries into my lock that find it taken are counted (SoilRecordCacheStatistics>>#contendedEntries). A Mutex has no hook for that, so an entry asks #soilIsOwned first, a method that Soil adds to Mutex. That costs one send and nothing else, and it is exact for what matters: a process that finds the lock owned either waits, or the owner was preempted by a process of higher priority, which is the one case where the lock is held across a switch.
 "
 Class {
 	#name : #SoilRecordCache,
@@ -132,7 +132,7 @@ SoilRecordCache >> computeWeight: aBlockOrSymbol [
 
 { #category : #locking }
 SoilRecordCache >> critical: aBlock [
-	mutex isOwned ifTrue: [ statistics countContendedEntry ].
+	mutex soilIsOwned ifTrue: [ statistics countContendedEntry ].
 	^ mutex critical: aBlock
 ]
 
@@ -189,7 +189,7 @@ SoilRecordCache >> initialCapacity: anInteger [
 { #category : #initialization }
 SoilRecordCache >> initialize [
 	super initialize.
-	mutex := SoilRecordCacheMutex new.
+	mutex := Mutex new.
 	maximumWeight := 1000.
 	computeWeight := #cacheWeight.
 	totalWeight := 0.
@@ -209,7 +209,7 @@ SoilRecordCache >> isEmpty [
 { #category : #accessing }
 SoilRecordCache >> lookup: anIndex for: anAccess [
 	"answer the record cached for anIndex or nil, and mark its slot as used"
-	mutex isOwned ifTrue: [ statistics countContendedEntry ].
+	mutex soilIsOwned ifTrue: [ statistics countContendedEntry ].
 	^ mutex critical: [ | slot |
 		slot := anAccess slotAt: anIndex.
 		slot ifNotNil: [
