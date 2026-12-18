@@ -62,19 +62,6 @@ SoilSharedRecordCacheTest >> tearDown [
 ]
 
 { #category : #tests }
-SoilSharedRecordCacheTest >> testASegmentAddedLaterJoinsTheStoreWithAnAccessOfItsOwn [
-	| added first |
-	soilA setup cacheObjectRecordsIn: store.
-	added := soilA objectRepository addNewSegment.
-	first := self segmentOf: soilA.
-	self assert: added class equals: SoilCachedObjectSegment.
-	self assert: (soilA objectRepository segmentAt: added id) identicalTo: added.
-	self assert: added recordCache identicalTo: store.
-	self deny: added cache identicalTo: first cache.
-	self assert: added cache name ~= first cache name
-]
-
-{ #category : #tests }
 SoilSharedRecordCacheTest >> testASharedStoreWeighsBytesWithTheDefaultBudgets [
 	| shared |
 	shared := SoilSharedRecordCache new.
