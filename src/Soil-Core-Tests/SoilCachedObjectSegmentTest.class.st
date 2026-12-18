@@ -148,7 +148,7 @@ SoilCachedObjectSegmentTest >> testMaximumEntryWeightIsReachable [
 
 { #category : #tests }
 SoilCachedObjectSegmentTest >> testMetaSegmentAndObjectSegmentHaveStoresOfTheirOwn [
-	"both have an index 1, a different record each"
+	"both have an index 3, a different record each. The first two indexes of the meta segment hold no records, the behavior descriptions start at 3"
 	| meta object |
 	soil setup
 		cacheMetaRecords: 100;
@@ -158,18 +158,18 @@ SoilCachedObjectSegmentTest >> testMetaSegmentAndObjectSegmentHaveStoresOfTheirO
 	self assert: meta id equals: 0.
 	self deny: meta recordCache identicalTo: object recordCache.
 	self deny: meta cache identicalTo: object cache.
-	self commitLabels: #('one').
-	self assert: (meta at: 1) objectId segment equals: 0.
-	self assert: (object at: 1) objectId segment equals: 1.
-	self assert: (meta cache includesKey: 1).
-	self assert: (object cache includesKey: 1).
+	self commitLabels: #('one' 'two').
+	self assert: (meta at: 3) objectId segment equals: 0.
+	self assert: (object at: 3) objectId segment equals: 1.
+	self assert: (meta cache includesKey: 3).
+	self assert: (object cache includesKey: 3).
 	"each answers its own record, also from the cache"
-	self assert: (meta at: 1) position equals: (meta basicAt: 1) position.
-	self assert: (object at: 1) position equals: (object basicAt: 1) position.
+	self assert: (meta at: 3) position equals: (meta basicAt: 3) position.
+	self assert: (object at: 3) position equals: (object basicAt: 3) position.
 	"flushing one leaves the other"
 	object flushCachedObjectRecords.
 	self assert: object cache size equals: 0.
-	self assert: (meta cache includesKey: 1).
+	self assert: (meta cache includesKey: 3).
 	self assert: meta recordCache totalWeight > 0.
 	self assert: object recordCache totalWeight equals: 0
 ]
