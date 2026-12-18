@@ -71,26 +71,12 @@ SoilSharedRecordCacheTest >> testASharedStoreWeighsBytesWithTheDefaultBudgets [
 ]
 
 { #category : #tests }
-SoilSharedRecordCacheTest >> testAStoreNotToldToBeSharedIsSetThroughItsAccess [
-	| cache |
-	soilA setup cacheObjectRecordsIn: store.
-	cache := (self segmentOf: soilA) cache.
-	self deny: store isShared.
-	cache maximumWeight: 5000.
-	cache maximumEntryWeight: 1000.
-	self assert: store maximumWeight equals: 5000.
-	self assert: store maximumEntryWeight equals: 1000.
-	self deny: store isShared
-]
-
-{ #category : #tests }
 SoilSharedRecordCacheTest >> testCacheObjectRecordsSharedUsesTheStoreOfTheImage [
 	soilA setup
 		cacheMetaRecords: 10;
 		cacheObjectRecordsShared.
 	self assert: (self segmentOf: soilA) recordCache identicalTo: SoilSharedRecordCache default.
-	self deny: soilA objectRepository metaSegment recordCache identicalTo: SoilSharedRecordCache default.
-	self deny: soilA objectRepository metaSegment recordCache isShared
+	self deny: soilA objectRepository metaSegment recordCache identicalTo: SoilSharedRecordCache default
 ]
 
 { #category : #tests }
@@ -118,7 +104,6 @@ SoilSharedRecordCacheTest >> testDefaultIsOneStoreUntilItIsReset [
 	| first |
 	first := SoilSharedRecordCache default.
 	self assert: SoilSharedRecordCache default identicalTo: first.
-	self assert: first isShared.
 	SoilSharedRecordCache reset.
 	self deny: SoilSharedRecordCache default identicalTo: first
 ]
@@ -174,27 +159,8 @@ SoilSharedRecordCacheTest >> testTheMetaSegmentKeepsAStoreOfItsOwn [
 		meta := each objectRepository metaSegment.
 		self assert: meta class equals: SoilCachedObjectSegment.
 		self deny: meta recordCache identicalTo: store.
-		self deny: meta recordCache isShared.
 		self assert: meta cache maximumWeight equals: 10 ].
 	self deny: soilA objectRepository metaSegment recordCache identicalTo: soilB objectRepository metaSegment recordCache
-]
-
-{ #category : #tests }
-SoilSharedRecordCacheTest >> testTheSetupOfWeightAndBudgetIsRefusedAtASharedStore [
-	| cache |
-	store := SoilSharedRecordCache new.
-	store maximumWeight: 100000000.
-	soilA setup cacheObjectRecordsIn: store.
-	cache := (self segmentOf: soilA) cache.
-	self should: [ soilA setup cacheObjectRecords: 5 ] raise: Error.
-	self should: [ cache maximumWeight: 5 ] raise: Error.
-	self should: [ cache maximumEntryWeight: 5 ] raise: Error.
-	self should: [ cache computeWeight: [ :each | 1 ] ] raise: Error.
-	self assert: store maximumWeight equals: 100000000.
-	self assert: store computeWeight equals: #cacheWeight.
-	"the store itself is set by its embedder"
-	store maximumWeight: 200000000.
-	self assert: cache maximumWeight equals: 200000000
 ]
 
 { #category : #tests }
@@ -230,7 +196,7 @@ SoilSharedRecordCacheTest >> testWithoutTheSetupEverySegmentHasAStoreOfItsOwn [
 	self deny: (self segmentOf: soilA) recordCache identicalTo: (self segmentOf: soilB) recordCache.
 	{ soilA . soilB } do: [ :each | | stores |
 		stores := each objectRepository allSegments collect: #recordCache.
-		self deny: (stores anySatisfy: #isShared).
+		self deny: (stores includes: SoilSharedRecordCache default).
 		self assert: stores asIdentitySet size equals: stores size ].
 	self assert: SoilSharedRecordCache default totalWeight equals: 0.
 	self assert: SoilSharedRecordCache default size equals: 0

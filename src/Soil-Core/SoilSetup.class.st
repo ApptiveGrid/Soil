@@ -22,10 +22,8 @@ SoilSetup >> cacheObjectRecords: anInteger [
 { #category : #caching }
 SoilSetup >> cacheObjectRecordsIn: aSoilRecordCache [
 	"the object segments there are now cache their records at aSoilRecordCache, as with
-	#cacheObjectRecords:. The meta segment keeps a store of its own. Nothing is marked at the
-	store: if it is a SoilSharedRecordCache, its weight and budget are its own, and
-	#cacheObjectRecords: and the like are refused afterwards. Call it again after the database
-	is opened"
+	#cacheObjectRecords:. The meta segment keeps a store of its own. Call it again after the
+	database is opened"
 	self cacheObjectRecordsUsing: [ :segment | segment useCacheStore: aSoilRecordCache ]
 ]
 

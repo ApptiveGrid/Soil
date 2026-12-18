@@ -206,12 +206,6 @@ SoilRecordCache >> isEmpty [
 	^ self size = 0
 ]
 
-{ #category : #testing }
-SoilRecordCache >> isShared [
-	"only a SoilSharedRecordCache is, see there"
-	^ false
-]
-
 { #category : #accessing }
 SoilRecordCache >> lookup: anIndex for: anAccess [
 	"answer the record cached for anIndex or nil, and mark its slot as used"

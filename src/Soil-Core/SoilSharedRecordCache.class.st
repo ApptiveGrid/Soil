@@ -1,5 +1,5 @@
 "
-I am a record cache that the databases of an image share. My class side holds the one of the image (#default), made when first asked for. I weigh in bytes (#cacheWeight) and start with a budget of 512 MiB and at most 64 MiB for one record; the embedder sets both on me. The access of a database at me refuses to change them (SoilRecordCacheAccess>>#maximumWeight: and the like), because that would change them for all. See SoilSetup>>#cacheObjectRecordsShared.
+I am a record cache that the databases of an image share. My class side holds the one of the image (#default), made when first asked for. I weigh in bytes (#cacheWeight) and start with a budget of 512 MiB and at most 64 MiB for one record; the embedder sets both on me, they are the same for all databases at me. See SoilSetup>>#cacheObjectRecordsShared.
 "
 Class {
 	#name : #SoilSharedRecordCache,
@@ -30,9 +30,4 @@ SoilSharedRecordCache >> initialize [
 	self
 		maximumWeight: 512 * 1024 * 1024;
 		maximumEntryWeight: 64 * 1024 * 1024
-]
-
-{ #category : #testing }
-SoilSharedRecordCache >> isShared [
-	^ true
 ]

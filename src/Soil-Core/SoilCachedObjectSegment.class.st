@@ -3,7 +3,7 @@ I am an object segment that caches the records it reads and writes. My cache is 
 
 #at: and #at:putBytes: only know the access. Opening me gives me a new, empty access at the same store, closing me closes it, and a closed segment holds no cache memory.
 
-#cache answers the access. It understands what an embedder sets up a segment with (#computeWeight:, #maximumWeight:, #maximumEntryWeight:), for a store that is mine alone: at a SoilSharedRecordCache they are refused.
+#cache answers the access. It understands what an embedder sets up a segment with (#computeWeight:, #maximumWeight:, #maximumEntryWeight:), for a store that is mine alone.
 "
 Class {
 	#name : #SoilCachedObjectSegment,
