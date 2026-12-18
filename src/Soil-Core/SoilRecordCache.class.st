@@ -30,8 +30,7 @@ Class {
 		'shared'
 	],
 	#classInstVars : [
-		'shared',
-		'sharedLock'
+		'shared'
 	],
 	#category : #'Soil-Core-Cache'
 }
@@ -42,18 +41,13 @@ SoilRecordCache class >> defaultChunkSize [
 	^ 4096
 ]
 
-{ #category : #'class initialization' }
-SoilRecordCache class >> initialize [
-	sharedLock := Semaphore forMutualExclusion
-]
-
 { #category : #'shared store' }
 SoilRecordCache class >> resetShared [
 	"forget the shared store, #shared answers a new one from now on. The accesses that are
 	still at the old one stay there: they keep working and counting against it, nothing
 	closes them, and it is collected when the last of them is gone. For tests, and for an
 	embedder that wants a new budget at a time when no database is open"
-	sharedLock critical: [ shared := nil ]
+	shared := nil
 ]
 
 { #category : #'shared store' }
@@ -62,13 +56,12 @@ SoilRecordCache class >> shared [
 	SoilSetup>>#cacheObjectRecordsIn:), made when first asked for. It weighs in bytes
 	(#cacheWeight) and starts with a budget of 512 MiB and at most 64 MiB for one record; the
 	embedder sets both on it, a database that is attached to it cannot"
-	^ sharedLock critical: [
-		shared ifNil: [
-			shared := self new
-				beShared;
-				maximumWeight: 512 * 1024 * 1024;
-				maximumEntryWeight: 64 * 1024 * 1024;
-				yourself ] ]
+	^ shared ifNil: [
+		shared := self new
+			beShared;
+			maximumWeight: 512 * 1024 * 1024;
+			maximumEntryWeight: 64 * 1024 * 1024;
+			yourself ]
 ]
 
 { #category : #testing }
