@@ -121,26 +121,26 @@ SoilRecordCacheMetricsTest >> testContendedEntriesAreCounted [
 	gate := Semaphore new.
 	done := Semaphore new.
 	100 timesRepeat: [ cache lookup: 1 for: access ].
-	self assert: cache contendedEntries equals: 0.
+	self assert: cache statistics contendedEntries equals: 0.
 	[ cache critical: [ holding signal. gate wait ] ] fork.
 	holding wait.
 	"the holder came to a free lock"
-	self assert: cache contendedEntries equals: 0.
+	self assert: cache statistics contendedEntries equals: 0.
 	[ cache lookup: 1 for: access. done signal ] fork.
 	Processor yield.
 	"this one found it owned and waits"
-	self assert: cache contendedEntries equals: 1.
+	self assert: cache statistics contendedEntries equals: 1.
 	gate signal.
 	self assert: (done waitTimeoutSeconds: 2) not.
-	self assert: cache contendedEntries equals: 1
+	self assert: cache statistics contendedEntries equals: 1
 ]
 
 { #category : #tests }
 SoilRecordCacheMetricsTest >> testEvictionIsCountedAtTheVictim [
 	1 to: 4 do: [ :each | access at: each put: (self record: 1 at: each) ].
 	other at: 1 put: (self record: 1 at: 1).
-	self assert: access evictions equals: 1.
-	self assert: other evictions equals: 0.
+	self assert: access statistics evictions equals: 1.
+	self assert: other statistics evictions equals: 0.
 	self assert: access size equals: 3.
 	self assert: other size equals: 1.
 	self assert: access weight equals: 3.
@@ -148,22 +148,22 @@ SoilRecordCacheMetricsTest >> testEvictionIsCountedAtTheVictim [
 	"replacing and removing are not evictions"
 	other at: 1 put: (self record: 1 at: 1).
 	other removeAll.
-	self assert: other evictions equals: 0.
-	self assert: access evictions equals: 1
+	self assert: other statistics evictions equals: 0.
+	self assert: access statistics evictions equals: 1
 ]
 
 { #category : #tests }
 SoilRecordCacheMetricsTest >> testMissDurationsCountOnlyLoadsThatEnd [
 	access at: 1 ifAbsentPut: [ (Delay forMilliseconds: 20) wait. self record: 1 at: 1 ].
 	self assert: access misses equals: 1.
-	self assert: access missDurations equals: 1.
-	self assert: access missMicroseconds >= 15000.
+	self assert: access statistics missDurations equals: 1.
+	self assert: access statistics missMicroseconds >= 15000.
 	"a load that raises is a miss without a duration"
 	[ access at: 2 ifAbsentPut: [ Error signal: 'no record' ] ] on: Error do: [ :e | e return ].
 	self assert: access misses equals: 2.
-	self assert: access missDurations equals: 1.
-	self assert: other missDurations equals: 0.
-	self assert: other missMicroseconds equals: 0
+	self assert: access statistics missDurations equals: 1.
+	self assert: other statistics missDurations equals: 0.
+	self assert: other statistics missMicroseconds equals: 0
 ]
 
 { #category : #tests }
@@ -172,14 +172,14 @@ SoilRecordCacheMetricsTest >> testRejectionsAreCountedAtTheAccess [
 	access at: 1 put: (self record: 3 at: 1).
 	access at: 2 ifAbsentPut: [ self record: 3 at: 2 ].
 	other at: 1 put: (self record: 1 at: 1).
-	self assert: access rejections equals: 2.
-	self assert: other rejections equals: 0.
+	self assert: access statistics rejections equals: 2.
+	self assert: other statistics rejections equals: 0.
 	self assert: access weight equals: 0.
 	self assert: access size equals: 0.
 	"a closed access refuses nothing, it takes nothing"
 	access close.
 	access at: 3 put: (self record: 3 at: 3).
-	self assert: access rejections equals: 2
+	self assert: access statistics rejections equals: 2
 ]
 
 { #category : #tests }
@@ -189,8 +189,12 @@ SoilRecordCacheMetricsTest >> testSnapshots [
 	access at: 1 ifAbsentPut: [ self fail ].
 	snapshot := access snapshot.
 	self assert: (snapshot at: #name) equals: 'a'.
-	self assert: (snapshot at: #hits) equals: 1.
-	self assert: (snapshot at: #writes) equals: 1.
+	self assert: (snapshot at: #statistics) hits equals: 1.
+	self assert: (snapshot at: #statistics) writes equals: 1.
+	"a copy: later counts do not reach it"
+	access at: 1 ifAbsentPut: [ self fail ].
+	self assert: (snapshot at: #statistics) hits equals: 1.
+	self assert: access hits equals: 2.
 	self assert: (snapshot at: #entries) equals: 1.
 	self assert: (snapshot at: #weight) equals: 2.
 	snapshot := cache snapshot.
@@ -198,7 +202,25 @@ SoilRecordCacheMetricsTest >> testSnapshots [
 	self assert: (snapshot at: #occupiedSlots) equals: 1.
 	self assert: (snapshot at: #freeSlots) equals: 3.
 	self assert: (snapshot at: #capacity) equals: 4.
-	self assert: (snapshot at: #maximumWeight) equals: 4
+	self assert: (snapshot at: #maximumWeight) equals: 4.
+	self assert: (snapshot at: #statistics) handRuns equals: 0
+]
+
+{ #category : #tests }
+SoilRecordCacheMetricsTest >> testStatisticsAddUp [
+	| sum |
+	access at: 1 put: (self record: 1 at: 1).
+	access at: 1 ifAbsentPut: [ self fail ].
+	other at: 2 ifAbsentPut: [ self record: 1 at: 2 ].
+	sum := access statistics + other statistics.
+	self assert: sum hits equals: 1.
+	self assert: sum misses equals: 1.
+	self assert: sum writes equals: 1.
+	self assert: sum missDurations equals: 1.
+	"the sum is a new object, the counted ones are not touched"
+	self assert: access statistics hits equals: 1.
+	self assert: other statistics hits equals: 0.
+	self assert: (sum hitRatio - 0.5) abs < 1.0e-9
 ]
 
 { #category : #tests }
@@ -209,12 +231,12 @@ SoilRecordCacheMetricsTest >> testStoreSlotsAndHand [
 	1 to: 4 do: [ :each | access at: each put: (self record: 1 at: each) ].
 	self assert: cache occupiedSlots equals: 4.
 	self assert: cache freeSlotCount equals: 0.
-	self assert: cache handRuns equals: 0.
-	self assert: cache handSteps equals: 0.
+	self assert: cache statistics handRuns equals: 0.
+	self assert: cache statistics handSteps equals: 0.
 	"a record of weight 3 sends the hand over three slots without a bit"
 	access at: 5 put: (self record: 3 at: 5).
-	self assert: cache handRuns equals: 1.
-	self assert: cache handSteps equals: 3.
+	self assert: cache statistics handRuns equals: 1.
+	self assert: cache statistics handSteps equals: 3.
 	self assert: cache occupiedSlots equals: 2.
 	self assert: cache freeSlotCount equals: 2.
 	"the store grows by doubling, twice here"
@@ -223,7 +245,7 @@ SoilRecordCacheMetricsTest >> testStoreSlotsAndHand [
 	self assert: cache capacity equals: 16.
 	self assert: cache occupiedSlots equals: 9.
 	self assert: cache freeSlotCount equals: 7.
-	self assert: cache handRuns equals: 1
+	self assert: cache statistics handRuns equals: 1
 ]
 
 { #category : #tests }
@@ -283,8 +305,8 @@ SoilRecordCacheMetricsTest >> testWritesAreCounted [
 	access at: 1 put: (self record: 1 at: 1).
 	access at: 1 put: (self record: 1 at: 1).
 	other at: 1 put: (self record: 1 at: 1).
-	self assert: access writes equals: 2.
-	self assert: other writes equals: 1.
+	self assert: access statistics writes equals: 2.
+	self assert: other statistics writes equals: 1.
 	access at: 2 ifAbsentPut: [ self record: 1 at: 2 ].
-	self assert: access writes equals: 2
+	self assert: access statistics writes equals: 2
 ]

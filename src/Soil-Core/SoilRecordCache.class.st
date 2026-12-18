@@ -5,9 +5,9 @@ A record lives in a slot, an index into parallel arrays. A slot holds the record
 
 My lock guards every structure, the directories of the accesses included. It is held shortly and never over a read. The lock of an access is always taken before mine, never the other way round.
 
-I count what I do, and my accesses count what concerns them (see SoilRecordCacheAccess). Everything is counted where my lock is held anyway, so a hit pays for no extra lock and no allocation. I also keep an epoch, which the embedder advances from outside (#advanceEpoch, about once a minute; I start no process), and each slot remembers the epoch of its last use. #ageHistogram reads that: it answers, for each access and each age class, how many records and how much weight have not been used for that long.
+I count what I do in a SoilRecordCacheStatistics, and each access counts what concerns it in a SoilRecordCacheAccessStatistics. Everything is counted where my lock is held anyway, so a hit pays for no extra lock and no allocation. I also keep an epoch, which the embedder advances from outside (#advanceEpoch, about once a minute; I start no process), and each slot remembers the epoch of its last use. #ageHistogram reads that: it answers, for each access and each age class, how many records and how much weight have not been used for that long.
 
-Entries into my lock that find it taken are counted (#contendedEntries). A Mutex has no hook for that, so an entry looks at #isOwned first. That costs one send and nothing else, and it is exact for what matters: a process that finds the lock owned either waits, or the owner was preempted by a process of higher priority, which is the one case where the lock is held across a switch.
+Entries into my lock that find it taken are counted (SoilRecordCacheStatistics>>#contendedEntries). A Mutex has no hook for that, so an entry looks at #isOwned first. That costs one send and nothing else, and it is exact for what matters: a process that finds the lock owned either waits, or the owner was preempted by a process of higher priority, which is the one case where the lock is held across a switch.
 "
 Class {
 	#name : #SoilRecordCache,
@@ -26,9 +26,7 @@ Class {
 		'highWater',
 		'freeSlots',
 		'hand',
-		'handRuns',
-		'handSteps',
-		'contendedEntries'
+		'statistics'
 	],
 	#category : #'Soil-Core-Cache'
 }
@@ -53,11 +51,11 @@ SoilRecordCache >> advanceEpoch [
 
 { #category : #private }
 SoilRecordCache >> advanceHand [
-	handSteps := handSteps + 1.
+	statistics countHandStep.
 	hand := hand \\ highWater + 1.
 	(records at: hand) ifNil: [ ^ self ].
 	(referenced at: hand) = 0 ifTrue: [
-		(owners at: hand) countEviction.
+		(owners at: hand) statistics countEviction.
 		^ self releaseSlot: hand ].
 	referenced at: hand put: 0
 ]
@@ -132,15 +130,9 @@ SoilRecordCache >> computeWeight: aBlockOrSymbol [
 	computeWeight := aBlockOrSymbol
 ]
 
-{ #category : #observing }
-SoilRecordCache >> contendedEntries [
-	"how often a process found my lock owned when it came for it"
-	^ contendedEntries
-]
-
 { #category : #locking }
 SoilRecordCache >> critical: aBlock [
-	mutex isOwned ifTrue: [ contendedEntries := contendedEntries + 1 ].
+	mutex isOwned ifTrue: [ statistics countContendedEntry ].
 	^ mutex critical: aBlock
 ]
 
@@ -158,7 +150,7 @@ SoilRecordCache >> epoch: anInteger [
 { #category : #private }
 SoilRecordCache >> evictFor: aWeight [
 	totalWeight + aWeight > maximumWeight ifFalse: [ ^ self ].
-	handRuns := handRuns + 1.
+	statistics countHandRun.
 	[ totalWeight + aWeight > maximumWeight ] whileTrue: [ self advanceHand ]
 ]
 
@@ -184,18 +176,6 @@ SoilRecordCache >> hand [
 	^ hand
 ]
 
-{ #category : #observing }
-SoilRecordCache >> handRuns [
-	"how often the hand had to run because a record did not fit"
-	^ handRuns
-]
-
-{ #category : #observing }
-SoilRecordCache >> handSteps [
-	"slots the hand has visited in all its runs, free ones included"
-	^ handSteps
-]
-
 { #category : #initialization }
 SoilRecordCache >> initialCapacity: anInteger [
 	"the number of slots to start with, they double when they run out. Only while empty"
@@ -216,9 +196,7 @@ SoilRecordCache >> initialize [
 	epoch := 0.
 	highWater := 0.
 	hand := 0.
-	handRuns := 0.
-	handSteps := 0.
-	contendedEntries := 0.
+	statistics := SoilRecordCacheStatistics new.
 	freeSlots := OrderedCollection new.
 	self initialCapacity: 64
 ]
@@ -231,13 +209,13 @@ SoilRecordCache >> isEmpty [
 { #category : #accessing }
 SoilRecordCache >> lookup: anIndex for: anAccess [
 	"answer the record cached for anIndex or nil, and mark its slot as used"
-	mutex isOwned ifTrue: [ contendedEntries := contendedEntries + 1 ].
+	mutex isOwned ifTrue: [ statistics countContendedEntry ].
 	^ mutex critical: [ | slot |
 		slot := anAccess slotAt: anIndex.
 		slot ifNotNil: [
 			referenced at: slot put: 1.
 			epochs at: slot put: epoch.
-			anAccess countHit.
+			anAccess statistics countHit.
 			records at: slot ] ]
 ]
 
@@ -308,10 +286,14 @@ SoilRecordCache >> snapshot [
 			at: #freeSlots put: records size - (highWater - freeSlots size);
 			at: #capacity put: records size;
 			at: #epoch put: epoch;
-			at: #handRuns put: handRuns;
-			at: #handSteps put: handSteps;
-			at: #contendedEntries put: contendedEntries;
+			at: #statistics put: statistics copy;
 			yourself ]
+]
+
+{ #category : #observing }
+SoilRecordCache >> statistics [
+	"what the hand and the lock did, live: copy it for numbers that belong together"
+	^ statistics
 ]
 
 { #category : #adding }
@@ -323,7 +305,7 @@ SoilRecordCache >> store: aRecord at: anIndex for: anAccess weight: aWeight [
 		anAccess isClosed ifTrue: [ ^ false ].
 		(anAccess slotAt: anIndex) ifNotNil: [ :old | self releaseSlot: old ].
 		(self accepts: aWeight) ifFalse: [
-			anAccess countRejection.
+			anAccess statistics countRejection.
 			^ false ].
 		self evictFor: aWeight.
 		slot := self takeFreeSlot.
