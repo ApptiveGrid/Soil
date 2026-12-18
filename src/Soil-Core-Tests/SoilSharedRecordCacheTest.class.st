@@ -57,7 +57,7 @@ SoilSharedRecordCacheTest >> setUp [
 SoilSharedRecordCacheTest >> tearDown [
 	soilA ifNotNil: [ soilA isOpen ifTrue: [ soilA close ] ].
 	soilB ifNotNil: [ soilB isOpen ifTrue: [ soilB close ] ].
-	SoilRecordCache resetShared.
+	SoilSharedRecordCache reset.
 	super tearDown
 ]
 
@@ -75,6 +75,15 @@ SoilSharedRecordCacheTest >> testASegmentAddedLaterJoinsTheStoreWithAnAccessOfIt
 ]
 
 { #category : #tests }
+SoilSharedRecordCacheTest >> testASharedStoreWeighsBytesWithTheDefaultBudgets [
+	| shared |
+	shared := SoilSharedRecordCache new.
+	self assert: shared computeWeight equals: #cacheWeight.
+	self assert: shared maximumWeight equals: 512 * 1024 * 1024.
+	self assert: shared maximumEntryWeight equals: 64 * 1024 * 1024
+]
+
+{ #category : #tests }
 SoilSharedRecordCacheTest >> testAStoreNotToldToBeSharedIsSetThroughItsAccess [
 	| cache |
 	soilA setup cacheObjectRecordsIn: store.
@@ -85,6 +94,16 @@ SoilSharedRecordCacheTest >> testAStoreNotToldToBeSharedIsSetThroughItsAccess [
 	self assert: store maximumWeight equals: 5000.
 	self assert: store maximumEntryWeight equals: 1000.
 	self deny: store isShared
+]
+
+{ #category : #tests }
+SoilSharedRecordCacheTest >> testCacheObjectRecordsSharedUsesTheStoreOfTheImage [
+	soilA setup
+		cacheMetaRecords: 10;
+		cacheObjectRecordsShared.
+	self assert: (self segmentOf: soilA) recordCache identicalTo: SoilSharedRecordCache default.
+	self deny: soilA objectRepository metaSegment recordCache identicalTo: SoilSharedRecordCache default.
+	self deny: soilA objectRepository metaSegment recordCache isShared
 ]
 
 { #category : #tests }
@@ -105,6 +124,16 @@ SoilSharedRecordCacheTest >> testClosingOneDatabaseGivesBackItsWeightAtOnce [
 	self assert: store totalWeight equals: weightOfB.
 	self assert: (self labelsIn: soilB) equals: #('three' 'four').
 	self assert: accessB weight equals: weightOfB
+]
+
+{ #category : #tests }
+SoilSharedRecordCacheTest >> testDefaultIsOneStoreUntilItIsReset [
+	| first |
+	first := SoilSharedRecordCache default.
+	self assert: SoilSharedRecordCache default identicalTo: first.
+	self assert: first isShared.
+	SoilSharedRecordCache reset.
+	self deny: SoilSharedRecordCache default identicalTo: first
 ]
 
 { #category : #tests }
@@ -147,25 +176,6 @@ SoilSharedRecordCacheTest >> testReopeningTheSegmentGivesAnEmptyAccessAtTheSameS
 ]
 
 { #category : #tests }
-SoilSharedRecordCacheTest >> testSharedIsOneStoreUntilItIsReset [
-	| first |
-	first := SoilRecordCache shared.
-	self assert: SoilRecordCache shared identicalTo: first.
-	self assert: first isShared.
-	SoilRecordCache resetShared.
-	self deny: SoilRecordCache shared identicalTo: first
-]
-
-{ #category : #tests }
-SoilSharedRecordCacheTest >> testSharedWeighsBytesWithTheDefaultBudgets [
-	| shared |
-	shared := SoilRecordCache shared.
-	self assert: shared computeWeight equals: #cacheWeight.
-	self assert: shared maximumWeight equals: 512 * 1024 * 1024.
-	self assert: shared maximumEntryWeight equals: 64 * 1024 * 1024
-]
-
-{ #category : #tests }
 SoilSharedRecordCacheTest >> testTheMetaSegmentKeepsAStoreOfItsOwn [
 	soilA setup
 		cacheMetaRecords: 10;
@@ -185,7 +195,8 @@ SoilSharedRecordCacheTest >> testTheMetaSegmentKeepsAStoreOfItsOwn [
 { #category : #tests }
 SoilSharedRecordCacheTest >> testTheSetupOfWeightAndBudgetIsRefusedAtASharedStore [
 	| cache |
-	store beShared.
+	store := SoilSharedRecordCache new.
+	store maximumWeight: 100000000.
 	soilA setup cacheObjectRecordsIn: store.
 	cache := (self segmentOf: soilA) cache.
 	self should: [ soilA setup cacheObjectRecords: 5 ] raise: Error.
@@ -234,6 +245,6 @@ SoilSharedRecordCacheTest >> testWithoutTheSetupEverySegmentHasAStoreOfItsOwn [
 		stores := each objectRepository allSegments collect: #recordCache.
 		self deny: (stores anySatisfy: #isShared).
 		self assert: stores asIdentitySet size equals: stores size ].
-	self assert: SoilRecordCache shared totalWeight equals: 0.
-	self assert: SoilRecordCache shared size equals: 0
+	self assert: SoilSharedRecordCache default totalWeight equals: 0.
+	self assert: SoilSharedRecordCache default size equals: 0
 ]

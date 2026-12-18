@@ -22,11 +22,17 @@ SoilSetup >> cacheObjectRecords: anInteger [
 { #category : #caching }
 SoilSetup >> cacheObjectRecordsIn: aSoilRecordCache [
 	"all object segments of the database, those added later too, cache their records at
-	aSoilRecordCache, usually SoilRecordCache shared. The meta segment keeps a store of its
-	own. The store is not marked: if it is shared (#beShared, as #shared is), weight and budget
-	are its own and #cacheObjectRecords: and the like are refused afterwards. Not remembered
-	over closing the database: do it again after opening"
+	aSoilRecordCache. The meta segment keeps a store of its own. Nothing is marked at the
+	store: if it is a SoilSharedRecordCache, its weight and budget are its own, and
+	#cacheObjectRecords: and the like are refused afterwards. Not remembered over closing
+	the database: do it again after opening"
 	soil objectRepository cacheObjectSegmentsIn: aSoilRecordCache
+]
+
+{ #category : #caching }
+SoilSetup >> cacheObjectRecordsShared [
+	"all object segments cache their records in the one store of the image"
+	self cacheObjectRecordsIn: SoilSharedRecordCache default
 ]
 
 { #category : #caching }

@@ -52,9 +52,9 @@ SoilRecordCacheAccess >> cache [
 
 { #category : #private }
 SoilRecordCacheAccess >> checkStoreIsMine [
-	"a store that is marked shared (#beShared) belongs to the embedder: its weight and budget
-	are set on the store itself, and the access of one database refuses to change them for all.
-	Any other store is set through its access as before"
+	"a SoilSharedRecordCache belongs to the embedder: its weight and budget are set on the
+	store itself, and the access of one database refuses to change them for all. Any other
+	store is set through its access as before"
 	cache isShared ifTrue: [
 		^ self error: 'the weight and the budget belong to the shared store, set them there' ]
 ]
