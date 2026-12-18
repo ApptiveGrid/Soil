@@ -43,8 +43,8 @@ SoilSetup >> cacheRecords: anInteger [
 SoilSetup >> cacheSegmentAt: index maximumBytes: anInteger [
 	self 
 		cacheSegmentAt: index 
-		using: [ :cache | 
-			cache 
+		using: [ :segment | 
+			segment cache
 				computeWeight: #soilSizeInMemory;
 				maximumWeight: anInteger ]
 ]

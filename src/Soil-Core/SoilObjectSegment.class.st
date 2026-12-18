@@ -171,6 +171,11 @@ SoilObjectSegment >> flushIndexes [
 	indexManager flushIndexes
 ]
 
+{ #category : #gc }
+SoilObjectSegment >> gcCloneClass [
+	^ self class
+]
+
 { #category : #accessing }
 SoilObjectSegment >> headAtPosition: anInteger [
 	"the record at anInteger without its payload, for following a chain of versions
@@ -369,7 +374,7 @@ SoilObjectSegment >> lockObjectId: aSOObjectId for: lockContext [
 
 { #category : #gc }
 SoilObjectSegment >> makeGCClone [
-	^ self class new 
+	^ self gcCloneClass new 
 		id: id;
 		objectRepository: objectRepository;
 		path: self path, #gc;

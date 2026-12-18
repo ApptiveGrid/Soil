@@ -60,12 +60,12 @@ SoilTest >> testCachedSegment [
 		txn makeRoot: v.
 		txn root at: n asString put: v ].
 	txn commit.
-	self assert: (soil objectRepository firstSegment cache instVarNamed: #statistics) hitRatio equals: 0.
+	self assert: soil objectRepository firstSegment cache hitRatio equals: 0.
 	1 to: 10 do: [ :n | | tx |
 		tx := soil newTransaction.
 		tx root at: 10 atRandom asString.
 		tx abort ].
-	self assert: (soil objectRepository firstSegment cache instVarNamed: #statistics) hitRatio equals: 1.
+	self assert: soil objectRepository firstSegment cache hitRatio equals: 1.
 
 ]
 
@@ -661,7 +661,7 @@ SoilTest >> testSetupMetaRecords [
 	soil setup 
 		cacheMetaRecords: 100.
 	self assert: soil objectRepository metaSegment class equals: SoilCachedObjectSegment.
-	self assert: (soil objectRepository metaSegment cache instVarNamed: #weight) maximum equals: 100.
+	self assert: soil objectRepository metaSegment cache maximumWeight equals: 100.
 	self assert: soil objectRepository firstSegment class equals: SoilObjectSegment 
 ]
 
@@ -670,7 +670,7 @@ SoilTest >> testSetupObjectRecords [
 	soil setup 
 		cacheObjectRecords: 1000.
 	self assert: soil objectRepository firstSegment class equals: SoilCachedObjectSegment.
-	self assert: (soil objectRepository firstSegment cache instVarNamed: #weight) maximum equals: 1000.
+	self assert: soil objectRepository firstSegment cache maximumWeight equals: 1000.
 	self assert: soil objectRepository metaSegment class equals: SoilObjectSegment 
 ]
 
