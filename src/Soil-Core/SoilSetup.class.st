@@ -20,6 +20,20 @@ SoilSetup >> cacheObjectRecords: anInteger [
 ]
 
 { #category : #caching }
+SoilSetup >> cacheObjectRecordsIn: aSoilRecordCache [
+	"the object segments there are now cache their records at aSoilRecordCache, as with
+	#cacheObjectRecords:. The meta segment keeps a store of its own. Call it again after the
+	database is opened"
+	self cacheObjectRecordsUsing: [ :segment | segment useCacheStore: aSoilRecordCache ]
+]
+
+{ #category : #caching }
+SoilSetup >> cacheObjectRecordsShared [
+	"all object segments cache their records in the one store of the image"
+	self cacheObjectRecordsIn: SoilSharedRecordCache default
+]
+
+{ #category : #caching }
 SoilSetup >> cacheObjectRecordsUsing: aBlock [
 	1 to: soil objectRepository segments size do: [:n |
 		soil objectRepository 
