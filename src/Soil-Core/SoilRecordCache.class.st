@@ -122,8 +122,9 @@ SoilRecordCache >> ageHistogramBoundaries: anArray chunkSize: anInteger [
 
 { #category : #initialization }
 SoilRecordCache >> beShared [
-	"I am not the store of one segment: whoever got me from outside (#useCacheStore:) cannot
-	change my weight or my budget through its access, see SoilRecordCacheAccess>>#maximumWeight:"
+	"I am told that several databases use me: none of them can change my weight or my budget
+	through its access, see SoilRecordCacheAccess>>#maximumWeight:. I am only shared when I
+	am told so, by #shared or by an embedder that builds a store for several databases"
 	shared := true
 ]
 

@@ -3,7 +3,7 @@ I am an object segment that caches the records it reads and writes. My cache is 
 
 #at: and #at:putBytes: only know the access. Opening me gives me a new, empty access at the same store, closing me closes it, and a closed segment holds no cache memory.
 
-#cache answers the access. It understands what an embedder sets up a segment with (#computeWeight:, #maximumWeight:, #maximumEntryWeight:), for a store that is mine alone: at a store that came from outside they are refused.
+#cache answers the access. It understands what an embedder sets up a segment with (#computeWeight:, #maximumWeight:, #maximumEntryWeight:), for a store that is mine alone: at a store that is marked shared (SoilRecordCache>>#beShared) they are refused.
 "
 Class {
 	#name : #SoilCachedObjectSegment,
@@ -122,15 +122,12 @@ SoilCachedObjectSegment >> replaceWith: aCloneSegment [
 { #category : #initialization }
 SoilCachedObjectSegment >> resetCache [
 	"a store of my own and an empty access at it"
-	recordCache := SoilRecordCache new.
-	self openCacheAccess
+	self useCacheStore: SoilRecordCache new
 ]
 
 { #category : #initialization }
 SoilCachedObjectSegment >> useCacheStore: aSoilRecordCache [
-	"take aSoilRecordCache as my store, with a new access. What I held at the old one is given
-	back. A store that comes from outside is shared: my access can no longer set its weight or budget"
-	aSoilRecordCache beShared.
+	"take aSoilRecordCache as my store, with a new access. What I held at the old one is given back"
 	recordCache := aSoilRecordCache.
 	self openCacheAccess
 ]

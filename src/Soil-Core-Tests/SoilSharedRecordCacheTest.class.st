@@ -75,6 +75,19 @@ SoilSharedRecordCacheTest >> testASegmentAddedLaterJoinsTheStoreWithAnAccessOfIt
 ]
 
 { #category : #tests }
+SoilSharedRecordCacheTest >> testAStoreNotToldToBeSharedIsSetThroughItsAccess [
+	| cache |
+	soilA setup cacheObjectRecordsIn: store.
+	cache := (self segmentOf: soilA) cache.
+	self deny: store isShared.
+	cache maximumWeight: 5000.
+	cache maximumEntryWeight: 1000.
+	self assert: store maximumWeight equals: 5000.
+	self assert: store maximumEntryWeight equals: 1000.
+	self deny: store isShared
+]
+
+{ #category : #tests }
 SoilSharedRecordCacheTest >> testClosingOneDatabaseGivesBackItsWeightAtOnce [
 	| accessA accessB weightOfB |
 	soilA setup cacheObjectRecordsIn: store.
@@ -172,6 +185,7 @@ SoilSharedRecordCacheTest >> testTheMetaSegmentKeepsAStoreOfItsOwn [
 { #category : #tests }
 SoilSharedRecordCacheTest >> testTheSetupOfWeightAndBudgetIsRefusedAtASharedStore [
 	| cache |
+	store beShared.
 	soilA setup cacheObjectRecordsIn: store.
 	cache := (self segmentOf: soilA) cache.
 	self should: [ soilA setup cacheObjectRecords: 5 ] raise: Error.
