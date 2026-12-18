@@ -74,7 +74,7 @@ SoilCachedObjectSegmentTest >> testCachedSegmentCountsRecordsWhenSetUpByNumber [
 	self commitLabels: #('one' 'two' 'three' 'four' 'five').
 	self assert: self segment cache maximumWeight equals: 3.
 	self assert: self segment cache size equals: 3.
-	self assert: self segment cache totalWeight equals: 3.
+	self assert: self segment cache weight equals: 3.
 	self assert: self labels equals: #('one' 'two' 'three' 'four' 'five')
 ]
 
@@ -207,7 +207,7 @@ SoilCachedObjectSegmentTest >> testRecordAboveTheMaximumDoesNotPoisonTheCache [
 	self assert: self labels last size equals: 70000.
 	self assert: (segment cache includesKey: ids first).
 	self deny: (segment cache includesKey: ids last).
-	self assert: segment cache totalWeight <= 20000
+	self assert: segment cache weight <= 20000
 ]
 
 { #category : #tests }
@@ -250,8 +250,8 @@ SoilCachedObjectSegmentTest >> testSetupLikeApptiveBaseWeighsRecordsByTheirSizeI
 	self assert: self segment cache maximumWeight equals: 100000.
 	ids := self commitLabels: #('one' 'two').
 	self assert: (ids allSatisfy: [ :each | self segment cache includesKey: each ]).
-	self assert: self segment cache totalWeight > 0.
-	self assert: self segment cache totalWeight <= 100000.
+	self assert: self segment cache weight > 0.
+	self assert: self segment cache weight <= 100000.
 	"the budget acts: a record that does not fit is not cached"
 	soil setup cacheObjectRecordsUsing: [ :segment |
 		segment cache

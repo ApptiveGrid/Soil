@@ -1,6 +1,8 @@
 "
 I am the cache of one segment: the way into a SoilRecordCache, which may be shared with other accesses. Together with an object index I stand for an object id; my directory maps the index to a slot of the cache.
 
+What the cache does with my records is counted in my SoilRecordCacheAccessStatistics (#statistics); I hold nothing else of it. The weight I hold is carried along when a record enters and leaves, never summed up. Next to it #storeWeight answers the weight of the whole store, which is mine only as long as the store is not shared.
+
 A hit takes the lock of the cache only. A miss, a write-through, #removeAll and #close take my own lock first, and the lock of the cache inside it, never the other way round. #close gives all my slots back at once; a closed access caches nothing and passes misses and writes through. My lock is held over the read of a miss, so a write-through of the same index waits for it and enters its record after the reader's.
 "
 Class {
@@ -12,8 +14,8 @@ Class {
 		'mutex',
 		'directory',
 		'closed',
-		'hits',
-		'misses'
+		'statistics',
+		'weight'
 	],
 	#category : #'Soil-Core-Cache'
 }
@@ -29,28 +31,16 @@ SoilRecordCacheAccess class >> cache: aSoilRecordCache name: aString [
 SoilRecordCacheAccess >> at: anIndex ifAbsentPut: aBlock [
 	"A hit answers the cached record. A miss evaluates aBlock with anIndex, under my lock and
 	after a second look, and enters its answer (nil is not entered)"
-	^ (cache lookup: anIndex for: self)
-		ifNotNil: [ :record |
-			hits := hits + 1.
-			record ]
-		ifNil: [
-			mutex critical: [
-				(cache lookup: anIndex for: self)
-					ifNotNil: [ :record |
-						hits := hits + 1.
-						record ]
-					ifNil: [ | record |
-						misses := misses + 1.
-						record := aBlock cull: anIndex.
-						record ifNotNil: [
-							cache store: record at: anIndex for: self weight: (cache weightOf: record) ].
-						record ] ] ]
+	^ (cache lookup: anIndex for: self) ifNil: [
+		mutex critical: [
+			(cache lookup: anIndex for: self) ifNil: [ self load: anIndex with: aBlock ] ] ]
 ]
 
 { #category : #accessing }
 SoilRecordCacheAccess >> at: anIndex put: aRecord [
 	"write through. aRecord replaces the entry of anIndex, and is not kept if it is too heavy"
 	mutex critical: [
+		statistics countWrite.
 		cache store: aRecord at: anIndex for: self weight: (cache weightOf: aRecord) ].
 	^ aRecord
 ]
@@ -84,26 +74,20 @@ SoilRecordCacheAccess >> computeWeight: aBlockOrSymbol [
 ]
 
 { #category : #private }
-SoilRecordCacheAccess >> forgetIndex: anIndex [
+SoilRecordCacheAccess >> forgetIndex: anIndex weight: aWeight [
 	"only with the lock of the cache"
-	directory removeKey: anIndex ifAbsent: [ nil ]
+	directory removeKey: anIndex ifAbsent: [ ^ self ].
+	weight := weight - aWeight
 ]
 
 { #category : #'accessing - counters' }
 SoilRecordCacheAccess >> hitRatio [
-	"hits per read that went through #at:ifAbsentPut:, 0 before the first one"
-	| reads |
-	reads := hits + misses.
-	^ reads = 0
-		ifTrue: [ 0 ]
-		ifFalse: [ hits / reads asFloat ]
+	^ statistics hitRatio
 ]
 
 { #category : #'accessing - counters' }
 SoilRecordCacheAccess >> hits [
-	"reads answered from the cache. A minimal counter, not under the lock of the cache:
-	two processes can lose a count"
-	^ hits
+	^ statistics hits
 ]
 
 { #category : #testing }
@@ -114,6 +98,19 @@ SoilRecordCacheAccess >> includesKey: anIndex [
 { #category : #testing }
 SoilRecordCacheAccess >> isClosed [
 	^ closed
+]
+
+{ #category : #private }
+SoilRecordCacheAccess >> load: anIndex with: aBlock [
+	"only with my lock: evaluate the block, count the miss and the time it took, enter the record"
+	| start record |
+	statistics countMiss.
+	start := Time microsecondClockValue.
+	record := aBlock cull: anIndex.
+	statistics countMissDuration: Time microsecondClockValue - start.
+	record ifNotNil: [
+		cache store: record at: anIndex for: self weight: (cache weightOf: record) ].
+	^ record
 ]
 
 { #category : #private }
@@ -146,8 +143,7 @@ SoilRecordCacheAccess >> maximumWeight: anInteger [
 
 { #category : #'accessing - counters' }
 SoilRecordCacheAccess >> misses [
-	"reads that had to be loaded. A minimal counter, see #hits"
-	^ misses
+	^ statistics misses
 ]
 
 { #category : #accessing }
@@ -167,8 +163,8 @@ SoilRecordCacheAccess >> setCache: aSoilRecordCache name: aString [
 	mutex := Mutex new.
 	directory := Dictionary new.
 	closed := false.
-	hits := 0.
-	misses := 0
+	statistics := SoilRecordCacheAccessStatistics new.
+	weight := 0
 ]
 
 { #category : #accessing }
@@ -184,9 +180,10 @@ SoilRecordCacheAccess >> slotAt: anIndex [
 ]
 
 { #category : #private }
-SoilRecordCacheAccess >> slotAt: anIndex put: aSlot [
+SoilRecordCacheAccess >> slotAt: anIndex put: aSlot weight: aWeight [
 	"only with the lock of the cache"
-	directory at: anIndex put: aSlot
+	directory at: anIndex put: aSlot.
+	weight := weight + aWeight
 ]
 
 { #category : #private }
@@ -195,8 +192,20 @@ SoilRecordCacheAccess >> slots [
 	^ directory values
 ]
 
+{ #category : #'accessing - counters' }
+SoilRecordCacheAccess >> statistics [
+	"what the cache counted for me, live: copy it for numbers that belong together"
+	^ statistics
+]
+
 { #category : #'accessing - store' }
-SoilRecordCacheAccess >> totalWeight [
-	"the weight held by the store. Mine alone as long as the store is not shared"
+SoilRecordCacheAccess >> storeWeight [
+	"the weight held by the whole store: mine and that of every other access at it"
 	^ cache totalWeight
+]
+
+{ #category : #'accessing - store' }
+SoilRecordCacheAccess >> weight [
+	"the weight of my records, carried along as they enter and leave"
+	^ weight
 ]
