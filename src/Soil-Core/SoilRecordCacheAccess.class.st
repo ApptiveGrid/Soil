@@ -50,6 +50,14 @@ SoilRecordCacheAccess >> cache [
 	^ cache
 ]
 
+{ #category : #private }
+SoilRecordCacheAccess >> checkStoreIsMine [
+	"a store that was given from outside is the embedder's: its weight and budget are set on
+	the store itself, and the access of one database refuses to change them for all"
+	cache isShared ifTrue: [
+		^ self error: 'the weight and the budget belong to the shared store, set them there' ]
+]
+
 { #category : #closing }
 SoilRecordCacheAccess >> close [
 	"give all my slots back at once. Waits for a read in progress; closing twice is harmless"
@@ -67,6 +75,7 @@ SoilRecordCacheAccess >> computeWeight: aBlockOrSymbol [
 	store takes a new weight only while it is empty, so what I hold goes first. A weight that
 	is the one in use changes nothing and keeps the records. A store that other accesses
 	share cannot be emptied from here and refuses, as it does itself"
+	self checkStoreIsMine.
 	mutex critical: [
 		cache computeWeight = aBlockOrSymbol ifFalse: [
 			cache removeAllOf: self.
@@ -127,6 +136,7 @@ SoilRecordCacheAccess >> maximumEntryWeight [
 { #category : #'accessing - store' }
 SoilRecordCacheAccess >> maximumEntryWeight: anInteger [
 	"the heaviest record taken in, see SoilRecordCache>>#maximumEntryWeight:"
+	self checkStoreIsMine.
 	cache maximumEntryWeight: anInteger
 ]
 
@@ -138,6 +148,7 @@ SoilRecordCacheAccess >> maximumWeight [
 { #category : #'accessing - store' }
 SoilRecordCacheAccess >> maximumWeight: anInteger [
 	"the budget, in the unit of #computeWeight:. Takes effect with the next record entered"
+	self checkStoreIsMine.
 	cache maximumWeight: anInteger
 ]
 

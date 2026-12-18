@@ -20,6 +20,15 @@ SoilSetup >> cacheObjectRecords: anInteger [
 ]
 
 { #category : #caching }
+SoilSetup >> cacheObjectRecordsIn: aSoilRecordCache [
+	"all object segments of the database, those added later too, cache their records at
+	aSoilRecordCache, usually SoilRecordCache shared. The meta segment keeps a store of its
+	own. Weight and budget are the store's, #cacheObjectRecords: and the like are refused
+	afterwards. Not remembered over closing the database: do it again after opening"
+	soil objectRepository cacheObjectSegmentsIn: aSoilRecordCache
+]
+
+{ #category : #caching }
 SoilSetup >> cacheObjectRecordsUsing: aBlock [
 	1 to: soil objectRepository segments size do: [:n |
 		soil objectRepository 

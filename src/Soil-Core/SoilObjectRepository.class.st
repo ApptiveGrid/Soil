@@ -5,7 +5,8 @@ Class {
 		'soil',
 		'path',
 		'metaSegment',
-		'segments'
+		'segments',
+		'objectRecordCache'
 	],
 	#category : #'Soil-Core-Model'
 }
@@ -25,14 +26,20 @@ SoilObjectRepository >> addNewSegment [
 
 { #category : #adding }
 SoilObjectRepository >> addNewSegment: aSegment [
+	| segment |
 	aSegment 
 		objectRepository: self;
 		initializeFilesystem.
-	segments add: aSegment.
+	"a segment added after #cacheObjectSegmentsIn: joins that store, what is answered is
+	the cached segment and not aSegment"
+	segment := objectRecordCache 
+		ifNil: [ aSegment ]
+		ifNotNil: [ :store | aSegment asCachedSegment useCacheStore: store; yourself ].
+	segments add: segment.
 	"once per segment in a database's life - today only the first one, from
 	#initializeFilesystem. Cheap to say, and the kind of thing one wants dated"
-	soil emit: 'segment ', aSegment id printString, ' created'.
-	^ aSegment 
+	soil emit: 'segment ', segment id printString, ' created'.
+	^ segment 
 ]
 
 { #category : #accessing }
@@ -72,6 +79,24 @@ SoilObjectRepository >> at: objectid version: version [
 	segment := self segmentAt: objectid segment.
 	^ (segment at: objectid index version: version)
 		ifNotNil: [ :record | record objectId: objectid ]
+]
+
+{ #category : #setting }
+SoilObjectRepository >> cacheObjectSegmentsIn: aSoilRecordCache [
+	"hang the cache of every object segment, those added later included, at aSoilRecordCache.
+	The meta segment is not touched. Valid for this repository only, which a closed and opened
+	Soil builds anew: the setup has to be done again then"
+	objectRecordCache := aSoilRecordCache.
+	1 to: self segments size do: [ :n |
+		self cacheSegmentAt: n in: aSoilRecordCache ]
+]
+
+{ #category : #setting }
+SoilObjectRepository >> cacheSegmentAt: index in: aSoilRecordCache [
+	| segment |
+	segment := (segments at: index) asCachedSegment.
+	segment useCacheStore: aSoilRecordCache.
+	segments at: index put: segment
 ]
 
 { #category : #accessing }

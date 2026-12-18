@@ -26,7 +26,12 @@ Class {
 		'highWater',
 		'freeSlots',
 		'hand',
-		'statistics'
+		'statistics',
+		'shared'
+	],
+	#classInstVars : [
+		'shared',
+		'sharedLock'
 	],
 	#category : #'Soil-Core-Cache'
 }
@@ -35,6 +40,35 @@ Class {
 SoilRecordCache class >> defaultChunkSize [
 	"slots that an age histogram reads under one hold of the lock"
 	^ 4096
+]
+
+{ #category : #'class initialization' }
+SoilRecordCache class >> initialize [
+	sharedLock := Semaphore forMutualExclusion
+]
+
+{ #category : #'shared store' }
+SoilRecordCache class >> resetShared [
+	"forget the shared store, #shared answers a new one from now on. The accesses that are
+	still at the old one stay there: they keep working and counting against it, nothing
+	closes them, and it is collected when the last of them is gone. For tests, and for an
+	embedder that wants a new budget at a time when no database is open"
+	sharedLock critical: [ shared := nil ]
+]
+
+{ #category : #'shared store' }
+SoilRecordCache class >> shared [
+	"the one store of the image, taken in by every segment that is set up to use it (see
+	SoilSetup>>#cacheObjectRecordsIn:), made when first asked for. It weighs in bytes
+	(#cacheWeight) and starts with a budget of 512 MiB and at most 64 MiB for one record; the
+	embedder sets both on it, a database that is attached to it cannot"
+	^ sharedLock critical: [
+		shared ifNil: [
+			shared := self new
+				beShared;
+				maximumWeight: 512 * 1024 * 1024;
+				maximumEntryWeight: 64 * 1024 * 1024;
+				yourself ] ]
 ]
 
 { #category : #testing }
@@ -91,6 +125,13 @@ SoilRecordCache >> ageHistogramBoundaries: anArray chunkSize: anInteger [
 		from := last + 1 ].
 	from <= highWater ] whileTrue.
 	^ histogram
+]
+
+{ #category : #initialization }
+SoilRecordCache >> beShared [
+	"I am not the store of one segment: whoever got me from outside (#useCacheStore:) cannot
+	change my weight or my budget through its access, see SoilRecordCacheAccess>>#maximumWeight:"
+	shared := true
 ]
 
 { #category : #accessing }
@@ -192,6 +233,7 @@ SoilRecordCache >> initialize [
 	mutex := Mutex new.
 	maximumWeight := 1000.
 	computeWeight := #cacheWeight.
+	shared := false.
 	totalWeight := 0.
 	epoch := 0.
 	highWater := 0.
@@ -204,6 +246,11 @@ SoilRecordCache >> initialize [
 { #category : #testing }
 SoilRecordCache >> isEmpty [
 	^ self size = 0
+]
+
+{ #category : #testing }
+SoilRecordCache >> isShared [
+	^ shared
 ]
 
 { #category : #accessing }
