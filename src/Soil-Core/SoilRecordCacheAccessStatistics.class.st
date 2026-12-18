@@ -5,7 +5,7 @@ Who writes what, and under which lock (the fields are different, so no two proce
 - #countHit, #countEviction and #countRejection are written under the lock of the SoilRecordCache, which is held at those places anyway. A hit therefore pays for no lock of its own, and no allocation.
 - #countMiss, #countMissDuration: and #countWrite are written under the lock of the access.
 
-A reader that wants numbers that belong together takes a #copy under the lock of the cache (SoilRecordCacheAccess>>#snapshot). To start from zero, put a new instance in my place. #+ adds two of me up, for an embedder that sums over the segments of a database.
+A reader that wants numbers that belong together takes a #copy while it holds the lock of the cache (SoilRecordCache>>#critical:). To start from zero, put a new instance in my place. #+ adds two of me up, for an embedder that sums over the segments of a database.
 "
 Class {
 	#name : #SoilRecordCacheAccessStatistics,

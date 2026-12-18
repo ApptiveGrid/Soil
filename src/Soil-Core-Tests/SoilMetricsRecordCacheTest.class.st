@@ -27,6 +27,15 @@ SoilMetricsRecordCacheTest >> setUp [
 ]
 
 { #category : #tests }
+SoilMetricsRecordCacheTest >> testAccessesAndStoresAreReachable [
+	busy at: 1 put: (SoilRecordCacheTestRecord weight: 2 index: 1).
+	self assert: (metrics objectRecordCacheAccesses collect: [ :each | each name ]) asArray equals: #('busy' 'quiet').
+	self assert: metrics objectRecordCacheAccesses first weight equals: 2.
+	self assert: metrics objectRecordCacheStores size equals: 1.
+	self assert: metrics objectRecordCacheStores first totalWeight equals: 2
+]
+
+{ #category : #tests }
 SoilMetricsRecordCacheTest >> testBudgetAndStoreWeightCountAStoreOnce [
 	busy at: 1 put: (SoilRecordCacheTestRecord weight: 3 index: 1).
 	quiet at: 1 put: (SoilRecordCacheTestRecord weight: 4 index: 1).
@@ -70,15 +79,4 @@ SoilMetricsRecordCacheTest >> testHitRatioIsMadeOfSums [
 { #category : #tests }
 SoilMetricsRecordCacheTest >> testHitRatioWithoutReads [
 	self assert: metrics objectRecordCacheHitRatio equals: 0
-]
-
-{ #category : #tests }
-SoilMetricsRecordCacheTest >> testSnapshotsAreOneForEachSegmentAndStore [
-	busy at: 1 put: (SoilRecordCacheTestRecord weight: 2 index: 1).
-	self assert: metrics objectRecordCacheSnapshots size equals: 2.
-	self assert: ((metrics objectRecordCacheSnapshots collect: [ :each | each at: #name ]) asArray)
-		equals: #('busy' 'quiet').
-	self assert: ((metrics objectRecordCacheSnapshots first) at: #weight) equals: 2.
-	self assert: metrics objectRecordCacheStoreSnapshots size equals: 1.
-	self assert: (metrics objectRecordCacheStoreSnapshots first at: #weight) equals: 2
 ]

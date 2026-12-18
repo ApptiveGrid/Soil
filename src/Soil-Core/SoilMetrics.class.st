@@ -83,16 +83,6 @@ SoilMetrics >> metaRecordCacheSize [
 ]
 
 { #category : #metrics }
-SoilMetrics >> metaRecordCacheSnapshot [
-	"the counters of the cache of the meta segment by name, nil if it has none"
-	| metaSegment |
-	metaSegment := soil objectRepository metaSegment.
-	^ (metaSegment isKindOf: SoilCachedObjectSegment)
-		ifTrue: [ metaSegment cache snapshot ]
-		ifFalse: [ nil ]
-]
-
-{ #category : #metrics }
 SoilMetrics >> metaRecordCacheTotalWeight [
 	| metaSegment |
 	metaSegment := soil objectRepository metaSegment.
@@ -180,28 +170,14 @@ SoilMetrics >> objectRecordCacheSize [
 ]
 
 { #category : #metrics }
-SoilMetrics >> objectRecordCacheSnapshots [
-	"the counters of each cached object segment by name, with the name of the access (the
-	database and the segment) in it, for an embedder to label them: name, entries, weight and a
-	copy of the statistics"
-	^ self objectRecordCacheAccesses collect: [ :each | each snapshot ]
-]
-
-{ #category : #metrics }
 SoilMetrics >> objectRecordCacheStatistics [
 	"the statistics of all the cached segments of this database added up, a new object. Read
-	without a lock, so the numbers of one segment may be a moment apart; take
-	#objectRecordCacheSnapshots for numbers that belong together"
+	without a lock, so the numbers of one segment may be a moment apart; for numbers that
+	belong together take #statistics of an access (#objectRecordCacheAccesses) and its #copy
+	inside SoilRecordCache>>#critical:"
 	^ self cachedSegments
 		inject: SoilRecordCacheAccessStatistics new
 		into: [ :sum :each | sum + each cache statistics ]
-]
-
-{ #category : #metrics }
-SoilMetrics >> objectRecordCacheStoreSnapshots [
-	"what the stores behind the cached segments know, one for each store: its weight, slots,
-	hand and contended entries. Not this database's alone when a store is shared"
-	^ self objectRecordCacheStores collect: [ :each | each snapshot ]
 ]
 
 { #category : #metrics }

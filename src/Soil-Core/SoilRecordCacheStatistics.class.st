@@ -1,7 +1,7 @@
 "
 I count what the hand and the lock of a SoilRecordCache do: the runs of the hand, the slots it visited, and the entries into the lock that found it owned. All three are written under the lock of the cache, except the last one, which is written just before the lock is asked for, by the process that found it owned. Its increment contains no send, where a process could be switched, so two processes cannot lose a count of each other; the others write other fields.
 
-A reader that wants numbers that belong together takes a #copy (SoilRecordCache>>#snapshot).
+A reader that wants numbers that belong together takes a #copy while it holds the lock (SoilRecordCache>>#critical:).
 "
 Class {
 	#name : #SoilRecordCacheStatistics,

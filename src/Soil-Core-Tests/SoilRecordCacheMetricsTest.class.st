@@ -167,6 +167,33 @@ SoilRecordCacheMetricsTest >> testMissDurationsCountOnlyLoadsThatEnd [
 ]
 
 { #category : #tests }
+SoilRecordCacheMetricsTest >> testReadersOfAccessAndStore [
+	| copy |
+	access at: 1 put: (self record: 2 at: 1).
+	access at: 1 ifAbsentPut: [ self fail ].
+	"the access"
+	self assert: access name equals: 'a'.
+	self assert: access size equals: 1.
+	self assert: access weight equals: 2.
+	self assert: access statistics hits equals: 1.
+	self assert: access statistics writes equals: 1.
+	"the store"
+	self assert: cache totalWeight equals: 2.
+	self assert: cache maximumWeight equals: 4.
+	self assert: cache maximumEntryWeight equals: 4.
+	self assert: cache occupiedSlots equals: 1.
+	self assert: cache freeSlotCount equals: 3.
+	self assert: cache capacity equals: 4.
+	self assert: cache epoch equals: 0.
+	self assert: cache statistics handRuns equals: 0.
+	"a copy of the statistics is not touched by later counts"
+	copy := access statistics copy.
+	access at: 1 ifAbsentPut: [ self fail ].
+	self assert: copy hits equals: 1.
+	self assert: access statistics hits equals: 2
+]
+
+{ #category : #tests }
 SoilRecordCacheMetricsTest >> testRejectionsAreCountedAtTheAccess [
 	cache maximumEntryWeight: 2.
 	access at: 1 put: (self record: 3 at: 1).
@@ -180,30 +207,6 @@ SoilRecordCacheMetricsTest >> testRejectionsAreCountedAtTheAccess [
 	access close.
 	access at: 3 put: (self record: 3 at: 3).
 	self assert: access statistics rejections equals: 2
-]
-
-{ #category : #tests }
-SoilRecordCacheMetricsTest >> testSnapshots [
-	| snapshot |
-	access at: 1 put: (self record: 2 at: 1).
-	access at: 1 ifAbsentPut: [ self fail ].
-	snapshot := access snapshot.
-	self assert: (snapshot at: #name) equals: 'a'.
-	self assert: (snapshot at: #statistics) hits equals: 1.
-	self assert: (snapshot at: #statistics) writes equals: 1.
-	"a copy: later counts do not reach it"
-	access at: 1 ifAbsentPut: [ self fail ].
-	self assert: (snapshot at: #statistics) hits equals: 1.
-	self assert: access hits equals: 2.
-	self assert: (snapshot at: #entries) equals: 1.
-	self assert: (snapshot at: #weight) equals: 2.
-	snapshot := cache snapshot.
-	self assert: (snapshot at: #weight) equals: 2.
-	self assert: (snapshot at: #occupiedSlots) equals: 1.
-	self assert: (snapshot at: #freeSlots) equals: 3.
-	self assert: (snapshot at: #capacity) equals: 4.
-	self assert: (snapshot at: #maximumWeight) equals: 4.
-	self assert: (snapshot at: #statistics) handRuns equals: 0
 ]
 
 { #category : #tests }

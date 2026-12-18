@@ -275,22 +275,6 @@ SoilRecordCache >> size [
 ]
 
 { #category : #observing }
-SoilRecordCache >> snapshot [
-	"my numbers as of one hold of my lock, by name"
-	^ self critical: [
-		Dictionary new
-			at: #weight put: totalWeight;
-			at: #maximumWeight put: maximumWeight;
-			at: #maximumEntryWeight put: self maximumEntryWeight;
-			at: #occupiedSlots put: highWater - freeSlots size;
-			at: #freeSlots put: records size - (highWater - freeSlots size);
-			at: #capacity put: records size;
-			at: #epoch put: epoch;
-			at: #statistics put: statistics copy;
-			yourself ]
-]
-
-{ #category : #observing }
 SoilRecordCache >> statistics [
 	"what the hand and the lock did, live: copy it for numbers that belong together"
 	^ statistics

@@ -193,19 +193,6 @@ SoilRecordCacheAccess >> slots [
 ]
 
 { #category : #'accessing - counters' }
-SoilRecordCacheAccess >> snapshot [
-	"my numbers as of one hold of the lock of the cache, by name: the name, entries and weight,
-	and a copy of the statistics"
-	^ cache critical: [
-		Dictionary new
-			at: #name put: name;
-			at: #entries put: directory size;
-			at: #weight put: weight;
-			at: #statistics put: statistics copy;
-			yourself ]
-]
-
-{ #category : #'accessing - counters' }
 SoilRecordCacheAccess >> statistics [
 	"what the cache counted for me, live: copy it for numbers that belong together"
 	^ statistics
