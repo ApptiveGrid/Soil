@@ -1,5 +1,5 @@
 "
-I am the owner lock of a database, kept in a file: a lock on the whole file says that a process owns the database, and the contents say who that is. Soil>>#lockExclusiveAs: claims through me, see Soil>>#ownership.
+I am the owner lock of a database, kept in a file: a lock on the file, see #lockRange, says that a process owns the database, and the contents say who that is. Soil>>#lockExclusiveAs: claims through me, see Soil>>#ownership.
 
 The lock is an fcntl lock (F_SETLK), and those belong to the process, not to the stream: closing any stream of the owning process on my file ends the claim, the stream I hold included. So I hold my stream for exactly as long as the claim lasts, and I never open the file while another claim of this image holds it. I find such a claim in this image's lock registry (SoilFileLockRegistry) before I open anything - which is why my stream locks in the image as well as in the file, whatever SoilLockableStream class>>#defaultImageLocked says (an embedder may turn it off for everything else) - and claims of this image go one at a time (ClaimMutex): between looking into the registry and registering there, a second claim would open the file, be refused in memory, close the file again and take the first claim's lock with it.
 
@@ -64,15 +64,26 @@ SoilFileOwnership >> isHeld [
 
 { #category : #private }
 SoilFileOwnership >> lockFile [
-	"open the file and lock all of it, in this image's registry and in the file system
-	(length 0 in the file, which fcntl takes as the whole file and beyond). Answers
-	false if another process holds it; the stream stays open then, to read who that is"
+	"open the file and lock it, in this image's registry and in the file system. The
+	lock is on #lockRange, past the owner written there. Answers false if another
+	process holds it; the stream stays open then, to read who that is"
 	path exists ifFalse: [ path ensureCreateFile ].
 	stream := (SoilLockableStream path: path) lockInImageAndInFile.
-	^ [ stream lockWholeFileFor: self.
+	^ [ stream registerLock: self lockRange.
 	    true ]
 		on: SoilAlreadyLocked
 		do: [ :error | false ]
+]
+
+{ #category : #private }
+SoilFileOwnership >> lockRange [
+	"the byte that is locked to claim the file, far past the owner written there.
+	Windows locks (LockFileEx) are mandatory: a lock over the owner would stop everybody
+	else from reading it, the process this claim refuses included, which is the one that
+	should learn who the owner is. A lock beyond the end of the file is allowed
+	everywhere. Earlier versions locked the whole file and beyond, which takes this byte
+	as well, so they and this version still refuse each other"
+	^ SoilRangeLock from: (1 bitShift: 40) length: 1 context: self
 ]
 
 { #category : #accessing }
@@ -87,7 +98,7 @@ SoilFileOwnership >> ownerInImage [
 	Asked before the file is opened, see the class comment"
 	| lock |
 	lock := (SoilFileLockRegistry forPath: path)
-		lockConflictingWith: (SoilRangeLock wholeFileContext: self)
+		lockConflictingWith: self lockRange
 		ifNone: [ nil ].
 	^ lock ifNotNil: [ lock context owner ]
 ]
