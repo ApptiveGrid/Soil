@@ -36,9 +36,10 @@ jobs:
         timeout-minutes: 15
 
   build-windows:
-    # Windows only runs after the merge to main, pull requests stay Linux-only.
+    # Windows runs after the merge to main. Pull requests stay Linux-only,
+    # unless the branch name contains "windows" (contains is case-insensitive).
     # The matrix context is not available in a job level if, hence a separate job.
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' || contains(github.head_ref, 'windows')
     strategy:
       fail-fast: false
       matrix:
