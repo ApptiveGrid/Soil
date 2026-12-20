@@ -216,24 +216,6 @@ SoilObjectRepositoryTest >> testSegmentReplaceCurtailedLeavesOriginalIntact [
 ]
 
 { #category : #tests }
-SoilObjectRepositoryTest >> testSegmentReplacePreservesIndexes [
-	"the clone carries the whole segment directory, indexes included; an indexed
-	dictionary must still resolve after the swap (the old copy helper dropped indexes)."
-	| tx dict segment clone |
-	tx := soil newTransaction.
-	dict := (SoilIndexedDictionary newWithBackend: SoilSkipList) keySize: 8; maxLevel: 16; yourself.
-	tx root: dict.
-	dict at: #foo put: (SoilTestNestedObject new label: #indexed).
-	tx commit.
-	soil checkpoint.
-	segment := soil objectRepository firstSegment.
-	clone := self verbatimCloneOf: segment.
-	segment replaceWith: clone.
-	tx := soil newTransaction.
-	[ self assert: (tx root at: #foo) label equals: #indexed ] ensure: [ tx abort ]
-]
-
-{ #category : #tests }
 SoilObjectRepositoryTest >> testSegmentReplaceKeepsCacheCounters [
 	"a garbage collection swaps the files and opens the segment again; the record cache counters
 	go on, only the cached records (positions of the old files) are gone"
@@ -257,6 +239,24 @@ SoilObjectRepositoryTest >> testSegmentReplaceKeepsCacheCounters [
 	self assert: statistics hits equals: 1.
 	self assert: statistics missDurations equals: 1.
 	self assert: segment cache size equals: 0
+]
+
+{ #category : #tests }
+SoilObjectRepositoryTest >> testSegmentReplacePreservesIndexes [
+	"the clone carries the whole segment directory, indexes included; an indexed
+	dictionary must still resolve after the swap (the old copy helper dropped indexes)."
+	| tx dict segment clone |
+	tx := soil newTransaction.
+	dict := (SoilIndexedDictionary newWithBackend: SoilSkipList) keySize: 8; maxLevel: 16; yourself.
+	tx root: dict.
+	dict at: #foo put: (SoilTestNestedObject new label: #indexed).
+	tx commit.
+	soil checkpoint.
+	segment := soil objectRepository firstSegment.
+	clone := self verbatimCloneOf: segment.
+	segment replaceWith: clone.
+	tx := soil newTransaction.
+	[ self assert: (tx root at: #foo) label equals: #indexed ] ensure: [ tx abort ]
 ]
 
 { #category : #tests }
