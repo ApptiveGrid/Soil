@@ -11,27 +11,9 @@ Class {
 SoilCopyOnWriteBTree >> addDirtyPage: aPage [ 
 ]
 
-{ #category : #'instance creation' }
-SoilCopyOnWriteBTree >> allocatePage [
-	^ wrapped allocatePage 
-]
-
 { #category : #testing }
 SoilCopyOnWriteBTree >> isPresentOnDisk [
 	^ wrapped isPresentOnDisk
-]
-
-{ #category : #'instance creation' }
-SoilCopyOnWriteBTree >> newPage [ 
-	^ wrapped allocatePage
-]
-
-{ #category : #'instance creation' }
-SoilCopyOnWriteBTree >> nextPageOffset [
-	"Index pages must draw their offsets from the same counter as data
-	pages, which are allocated in the wrapped index"
-
-	^ wrapped nextPageOffset
 ]
 
 { #category : #accessing }
