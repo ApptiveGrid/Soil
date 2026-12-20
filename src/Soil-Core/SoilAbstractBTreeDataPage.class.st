@@ -45,7 +45,7 @@ SoilAbstractBTreeDataPage >> initialize [
 { #category : #adding }
 SoilAbstractBTreeDataPage >> insertItem: anItem for: iterator [
 
-	| newPage pageWithItem returnValue return keyIndex |
+	| newPage pageWithItem returnValue return keyIndex appending |
 
 	iterator index addDirtyPage: self.
 
@@ -68,19 +68,30 @@ SoilAbstractBTreeDataPage >> insertItem: anItem for: iterator [
 
 	self hasRoom ifTrue: [  iterator currentPage: self. ^ return ].
 	"We have to split"
-	newPage := iterator index splitPage: self.
+	appending := self isAppendOf: anItem.
+	newPage := iterator index splitPage: self appending: appending.
 	"newPage is the one with the small values"
 	pageWithItem := ((self smallestKey <= anItem key)
 						ifTrue: [ newPage ]
 						ifFalse: [ self ]).
 	iterator currentPage: pageWithItem.
 	
-	"check that the current and new pages are balanced"
-	newPage bTreeAssertion.
+	"check that the current and new pages are balanced. When appending,
+	the new page holds only the new item"
+	appending ifFalse: [ newPage bTreeAssertion ].
 	self bTreeAssertion.
 	
 	"we need to add the new page to the index above"
 	^ return indexEntry: (newPage smallestKey -> newPage offset)
+]
+
+{ #category : #testing }
+SoilAbstractBTreeDataPage >> isAppendOf: anItem [
+	"anItem was added at the end of the last page, with a key greater than
+	any other: as happens with ascending keys"
+
+	^ self isLastPage and: [
+		  items size > 1 and: [ items last key = anItem key and: [ (items at: items size - 1) key < anItem key ] ] ]
 ]
 
 { #category : #testing }

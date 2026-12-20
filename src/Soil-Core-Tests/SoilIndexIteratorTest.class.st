@@ -359,11 +359,8 @@ SoilIndexIteratorTest >> testFindPageFor [
 	capacity := index headerPage itemCapacity * 2.
 	1 to: capacity do: [ :n | index at: n add: n asDummySoilObjectId ].
 
-	expected := index class == SoilBTree
-		            ifTrue: [ 3 ]
-		            ifFalse: [ 1 ].
 	value := iterator findPageFor: 222.
-	self assert: value offset equals: expected.
+	self assert: value offset equals: 1.
 
 	expected := index class == SoilBTree
 		            ifTrue: [ 4 ]
@@ -477,7 +474,7 @@ SoilIndexIteratorTest >> testGoToNextPage [
 	1 to: capacity do: [ :n | index at: n add: n asDummySoilObjectId ].
 
 	expected := index class == SoilBTree
-		            ifTrue: [ 4 ]
+		            ifTrue: [ 3 ]
 		            ifFalse: [ 2 ].
 	value := iterator findPageFor: 222.
 	nextPage := iterator goToNextPage.
@@ -500,7 +497,7 @@ SoilIndexIteratorTest >> testGoToPreviousPage [
 	"select a key where we have to cross over to another page"
 	toFind := index class == SoilSkipList
 		          ifTrue: [ 252 ]
-		          ifFalse: [ 254 ].
+		          ifFalse: [ 253 ].
 	"the key is indeed the first one in the page"
 	self
 		assert: (iterator findPageFor: toFind) firstItem key
@@ -869,7 +866,7 @@ SoilIndexIteratorTest >> testNextPage [
 	1 to: capacity do: [ :n | index at: n add: (n asByteArrayOfSize: 8) ].
 
 	expected := index class == SoilBTree
-		            ifTrue: [ 4 ]
+		            ifTrue: [ 3 ]
 		            ifFalse: [ 2 ].
 	value := iterator findPageFor: 222.
 	self assert: iterator nextPage offset equals: expected.
@@ -889,7 +886,7 @@ SoilIndexIteratorTest >> testPrevious [
 	"select a key where we have to cross over to another page"
 	toFind := index class == SoilSkipList
 		          ifTrue: [ 252 ]
-		          ifFalse: [ 127 ].
+		          ifFalse: [ 253 ].
 	"the key is indeed the first one in the page"
 	self
 		assert: (iterator findPageFor: toFind) firstItem key
@@ -926,7 +923,7 @@ SoilIndexIteratorTest >> testPreviousAssociation [
 	"select a key where we have to cross over to another page"
 	toFind := index class == SoilSkipList
 		          ifTrue: [ 252 ]
-		          ifFalse: [ 254 ].
+		          ifFalse: [ 253 ].
 	"the key is indeed the first one in the page"
 	self
 		assert: (iterator findPageFor: toFind) firstItem key
@@ -996,7 +993,7 @@ SoilIndexIteratorTest >> testPreviousPage [
 	"select a key where we have to cross over to another page"
 	toFind := index class == SoilSkipList
 		          ifTrue: [ 252 ]
-		          ifFalse: [ 254 ].
+		          ifFalse: [ 253 ].
 	"the key is indeed the first one in the page"
 	self
 		assert: (iterator findPageFor: toFind) firstItem key

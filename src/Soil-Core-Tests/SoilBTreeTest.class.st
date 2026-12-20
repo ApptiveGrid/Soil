@@ -48,10 +48,7 @@ SoilBTreeTest >> tearDown [
 { #category : #tests }
 SoilBTreeTest >> testAdd2 [
 
-	| entries |
 	index keySize: 1016.
-	
-	entries := #( 6 16 26 36 46 ).
 
 	index at: 6 add: (6 asByteArrayOfSize: 8).
 	self assertSoilDuplicate: (index at: 6) equals: (6 asByteArrayOfSize: 8).
@@ -69,8 +66,8 @@ SoilBTreeTest >> testAdd2 [
 	self assert: (index rootPage items collect: #key) size equals: 1.
 	self assert: (index rootPage items collect: #key) first equals: 0.
 
-
-	"with adding 26, we have to split the data page"
+	"with adding 26, we have to split the data page. As 26 is appended, it
+	moves alone to the new page"
 	index at: 26 add: (26 asByteArrayOfSize: 8).
 	self assert: index pages size equals: 3.
 	self assert: index indexPages size equals: 1.
@@ -80,13 +77,16 @@ SoilBTreeTest >> testAdd2 [
 	self assertSoilDuplicate: (index at: 16) equals: (16 asByteArrayOfSize: 8).
 	self assertSoilDuplicate: (index at: 26) equals: (26 asByteArrayOfSize: 8).
 
-	"index page has two entries: 0 and 16"
-	self assert: (index rootPage items collect: #key) size equals: 2.
-	self assert: (index rootPage items collect: #key) first equals: 0.
-	self assert: (index rootPage items collect: #key) second equals: 16.
+	"index page has two entries: 0 and 26"
+	self assert: (index rootPage items collect: #key as: Array) equals: #( 0 26 ).
 
-	"adding 36 causes overlow in data node, have to add the new page to index"
+	"36 fits into the page of 26"
 	index at: 36 add: (36 asByteArrayOfSize: 8).
+	self assert: index pages size equals: 3.
+	self assert: index dataPages size equals: 2.
+
+	"adding 46 causes overflow in data node, have to add the new page to index"
+	index at: 46 add: (46 asByteArrayOfSize: 8).
 
 	self assert: index pages size equals: 4.
 	self assert: index indexPages size equals: 1.
@@ -96,33 +96,26 @@ SoilBTreeTest >> testAdd2 [
 	self assertSoilDuplicate: (index at: 16) equals: (16 asByteArrayOfSize: 8).
 	self assertSoilDuplicate: (index at: 26) equals: (26 asByteArrayOfSize: 8).
 	self assertSoilDuplicate: (index at: 36) equals: (36 asByteArrayOfSize: 8).
+	self assertSoilDuplicate: (index at: 46) equals: (46 asByteArrayOfSize: 8).
 
-	"index page has trhee entries: 0 and 16 and 26"
-	self assert: (index rootPage items collect: #key) size equals: 3.
-	self assert: (index rootPage items collect: #key) first equals: 0.
-	self assert: (index rootPage items collect: #key) second equals: 16.
-	self assert: (index rootPage items collect: #key) third equals: 26.
+	"index page has three entries: 0 and 26 and 46"
+	self assert: (index rootPage items collect: #key as: Array) equals: #( 0 26 46 ).
 
-	"adding 46 causes overlow in data node and the index node"
-	index at: 46 add: (46 asByteArrayOfSize: 8).
+	"56 fits into the page of 46, adding 66 causes overflow in data node and the index node"
+	index at: 56 add: (56 asByteArrayOfSize: 8).
+	index at: 66 add: (66 asByteArrayOfSize: 8).
 
 	self assert: index pages size equals: 7.
 	self assert: index indexPages size equals: 3.
 	self assert: index dataPages size equals: 4.
 
-	self assertSoilDuplicate: (index at: 6) equals: (6 asByteArrayOfSize: 8).
-	self assertSoilDuplicate: (index at: 16) equals: (16 asByteArrayOfSize: 8).
-	self assertSoilDuplicate: (index at: 26) equals: (26 asByteArrayOfSize: 8).
-	self assertSoilDuplicate: (index at: 36) equals: (36 asByteArrayOfSize: 8).
-	self assertSoilDuplicate: (index at: 46) equals: (46 asByteArrayOfSize: 8).
+	#( 6 16 26 36 46 56 66 ) do: [ :key |
+		self assertSoilDuplicate: (index at: key) equals: (key asByteArrayOfSize: 8) ].
 
-	"index page has trhee entries: 0 and 16 and 26"
-
-	self assert: (index rootPage items collect: #key) first equals: 0.
-	self assert: (index rootPage items collect: #key) second equals: 26.
-
-	self assert: index indexPages second items second key equals: 16.
-	self assert: index indexPages first items second key equals: 36
+	"the root now points to two index pages"
+	self assert: (index rootPage items collect: #key as: Array) equals: #( 0 46 ).
+	self assert: ((index pageAt: 6) items collect: #key as: Array) equals: #( 0 26 ).
+	self assert: ((index pageAt: 7) items collect: #key as: Array) equals: #( 46 66 )
 ]
 
 { #category : #tests }
@@ -132,13 +125,13 @@ SoilBTreeTest >> testAddFirstOverflow [
 	capacity := index headerPage itemCapacity.
 	1 to: capacity do: [ :n | index at: n add: (n asByteArrayOfSize: 8) ].
 	self assert: index pages size equals: 3.
-	self assert: (index pageAt: 1) numberOfItems equals: 126.
-	"if we add a page, the current one is split and half is moved there"
+	"keys are appended, so the full page keeps its items and only the last key moves to the new page"
+	self assert: (index pageAt: 1) numberOfItems equals: 252.
 	index at: capacity + 1 add: (capacity + 1 asByteArrayOfSize: 8).
 	self assert: index pages size equals: 3.
 	page := index pageAt: 3.
-	self assert: page numberOfItems equals: 128.
-	self assert: page items first key equals: 127.
+	self assert: page numberOfItems equals: 2.
+	self assert: page items first key equals: 253.
 	self assert: page items last key asByteArray equals: #[ 254 ].
 	"check that the next pointer is correct after split"
 	self
@@ -194,14 +187,14 @@ SoilBTreeTest >> testAddSecondOverflow [
 	capacity := index headerPage itemCapacity.
 	1 to: capacity do: [ :n | index at: n add: (n asByteArrayOfSize: 8) ].
 	self assert: index pages size equals: 3.
-	self assert: (index pageAt: 1) numberOfItems equals: 126.
-	"if we add a page, the current one is split and half is moved there"
+	"keys are appended, so the full page keeps its items and only the last key moves to the new page"
+	self assert: (index pageAt: 1) numberOfItems equals: 252.
 	1 to: capacity do: [ :n |
 		index at: capacity + n add: (capacity + n asByteArrayOfSize: 8) ].
 	self assert: index pages size equals: 4.
 	page := index pageAt: 4.
-	self assert: page numberOfItems equals: 253.
-	self assert: page items first key equals: 254.
+	self assert: page numberOfItems equals: 1.
+	self assert: page items first key equals: 506.
 	"check that the next pointer is correct after split"
 	self
 		assert: ((index headerPage nextPageIn: index) nextPageIn: index)
@@ -216,14 +209,14 @@ SoilBTreeTest >> testAddSecondOverflowReload [
 	capacity := index headerPage itemCapacity.
 	1 to: capacity do: [ :n | index at: n add: (n asByteArrayOfSize: 8) ].
 	self assert: index pages size equals: 3.
-	self assert: (index pageAt: 1) numberOfItems equals: 126.
-	"if we add a page, the current one is split and half is moved there"
+	"keys are appended, so the full page keeps its items and only the last key moves to the new page"
+	self assert: (index pageAt: 1) numberOfItems equals: 252.
 	1 to: capacity do: [ :n |
 		index at: capacity + n add: (capacity + n asByteArrayOfSize: 8) ].
 	self assert: index pages size equals: 4.
 	page := index pageAt: 4.
-	self assert: page numberOfItems equals: 253.
-	self assert: page items first key equals: 254.
+	self assert: page numberOfItems equals: 1.
+	self assert: page items first key equals: 506.
 	"check that the next pointer is correct after split"
 	self
 		assert: ((index headerPage nextPageIn: index) nextPageIn: index)
@@ -289,8 +282,8 @@ SoilBTreeTest >> testAt [
 	capacity := index headerPage itemCapacity.
 	1 to: capacity do: [ :n | index at: n add: (n asByteArrayOfSize: 8) ].
 	self assert: index pages size equals: 3.
-	self assert: (index pageAt: 1) numberOfItems equals: 126.
-	"if we add a page, the current one is split and half is moved there"
+	"keys are appended, so the full page keeps its items and only the last key moves to the new page"
+	self assert: (index pageAt: 1) numberOfItems equals: 252.
 	index at: capacity + 1 add: (capacity + 1 asByteArrayOfSize: 8).
 	self assert: index pages size equals: 3.
 
@@ -312,8 +305,8 @@ SoilBTreeTest >> testAtSecondOverflow [
 	1 to: capacity * 2 do: [ :n |
 	index at: n add: (n asByteArrayOfSize: 8) ].
 	self assert: index pages size equals: 4.
-	self assert: (index pageAt: 1) numberOfItems equals: 126.
-	"if we add a page, the current one is split and half is moved there"
+	"keys are appended, so the full page keeps its items and only the last key moves to the new page"
+	self assert: (index pageAt: 1) numberOfItems equals: 252.
 	1 to: capacity do: [ :n |
 		index at: capacity + n add: (capacity + n asByteArrayOfSize: 8) ].
 	self assert: index pages size equals: 4.
@@ -371,19 +364,19 @@ SoilBTreeTest >> testFreePageAdd [
 	| iterator |
 	iterator := index newIterator.
 	1 to: 2500 do: [ :n | iterator at: n add: (n asByteArrayOfSize: 8) ].
-	self assert: index headerPage lastPageOffset equals: 20.
+	self assert: index headerPage lastPageOffset equals: 11.
 	self assert: index headerPage firstFreePageIndex equals: 0.
 	500 to: 1500 do: [ :n | iterator removeKey: n value: (n asByteArrayOfSize: 8)].
-	self assert: index headerPage lastPageOffset equals: 20.
+	self assert: index headerPage lastPageOffset equals: 11.
 	self assert: index headerPage firstFreePageIndex equals: 0.
 	index cleanUpToVersion: nil.
-	self assert: index headerPage lastPageOffset equals: 20.
+	self assert: index headerPage lastPageOffset equals: 11.
 	"the first page that gets empty is reused as free list page"
-	self assert: index headerPage firstFreePageIndex equals: 6.
+	self assert: index headerPage firstFreePageIndex equals: 4.
 	"subsequent removed pages are added to the first page"
 	self
-		assertCollection: (index store pageAt: 6) pageIndexes
-		hasSameElements: #( 7 8 9 10 11 12 )
+		assertCollection: (index store pageAt: 4) pageIndexes
+		hasSameElements: #( 5 6 )
 ]
 
 { #category : #tests }
@@ -399,10 +392,10 @@ SoilBTreeTest >> testFreePageAddAndDelete [
 		iterator at: 280 + n add: (200 + n) asDummySoilObjectId.
 		iterator removeKey: n.
 		index cleanUpToVersion: nil ].
-
+	"pages emptied at the front are reused for the pages appended at the end,
+	so the file does not grow and no free page is left"
 	self assert: index headerPage lastPageOffset equals: 5.
-	self assert: (index store pageAt: 4) pageIndexes isEmpty.
-	self assert: (index store pageAt: 4) isFreePage.
+	self assert: index headerPage firstFreePageIndex equals: 0
 ]
 
 { #category : #tests }
@@ -416,17 +409,17 @@ SoilBTreeTest >> testFreePageAddNested [
 	iterator := index newIterator.
 	"create enough pages to test"
 	1 to: 9000 do: [ :n | iterator at: n add: (n asByteArrayOfSize: 8) ].
-	self assert: index headerPage lastPageOffset equals: 3017.
+	self assert: index headerPage lastPageOffset equals: 1509.
 	self assert: index headerPage firstFreePageIndex equals: 0.
 	"now we free more pages than a free page list has capacity"
 	10 to: 8990 do: [ :n | iterator removeKey: n value: (n asByteArrayOfSize: 8)].
 	index cleanUpToVersion: nil.
-	self assert: index headerPage firstFreePageIndex equals: 5.
-	self assert: (index store pageAt: 5) pageIndexes size equals: 1022.
+	self assert: index headerPage firstFreePageIndex equals: 4.
+	self assert: (index store pageAt: 4) pageIndexes size equals: 1022.
 	"as there were more than free list capacity there is a next free list page"
-	self assert: (index store pageAt: 5) next equals: 1029.
-	nestedFreeIndexes := (index store pageAt: 1029) pageIndexes copy
-		                     copyWith: 1029.
+	self assert: (index store pageAt: 4) next equals: 1028.
+	nestedFreeIndexes := (index store pageAt: 1028) pageIndexes copy
+		                     copyWith: 1028.
 	"we fill the index with enough elements to use all free pages including the nested 
 	ones"
 	1 to: 15 * 1018 do: [ :n |
@@ -445,19 +438,18 @@ SoilBTreeTest >> testFreePageReuse [
 	| iterator |
 	iterator := index newIterator.
 	1 to: 2500 do: [ :n | iterator at: n add: (n asByteArrayOfSize: 8) ].
-	self assert: index headerPage lastPageOffset equals: 20.
+	self assert: index headerPage lastPageOffset equals: 11.
 	self assert: index headerPage firstFreePageIndex equals: 0.
 	500 to: 1500 do: [ :n | iterator removeKey: n value: (n asByteArrayOfSize: 8)].
 	index cleanUpToVersion: nil.
-	self assert: index headerPage lastPageOffset equals: 20.
+	self assert: index headerPage lastPageOffset equals: 11.
 	2501 to: 2750 + 250 do: [ :n |
 	iterator at: n add: (n asByteArrayOfSize: 8) ].
 	index cleanUpToVersion: nil.
-	"first free page is #6 with content #( 9 10 11 12 ). 
-	Adding 500 entries should remove two pages for reuse"
-	self
-		assertCollection: (index store pageAt: 6) pageIndexes
-		hasSameElements: #( 11 12 )
+	"first free page is #4 with content #( 5 6 ). 
+	Adding 500 entries should remove both pages for reuse"
+	self assertEmpty: (index store pageAt: 4) pageIndexes.
+	self assert: index headerPage lastPageOffset equals: 11
 ]
 
 { #category : #tests }
@@ -466,14 +458,14 @@ SoilBTreeTest >> testFreePageReuseAtEndAppend [
 	| iterator |
 	iterator := index newIterator.
 	1 to: 2500 do: [ :n | iterator at: n add: (n asByteArrayOfSize: 8) ].
-	self assert: index headerPage lastPageOffset equals: 20.
+	self assert: index headerPage lastPageOffset equals: 11.
 	self assert: index headerPage firstFreePageIndex equals: 0.
 	500 to: 1500 do: [ :n | iterator removeKey: n value: (n asByteArrayOfSize: 8)].
 	index cleanUpToVersion: nil.
-	self assert: index headerPage lastPageOffset equals: 20.
+	self assert: index headerPage lastPageOffset equals: 11.
 	self
-		assertCollection: (index store pageAt: 6) pageIndexes
-		hasSameElements: #( 7 8 9 10 11 12 ).
+		assertCollection: (index store pageAt: 4) pageIndexes
+		hasSameElements: #( 5 6 ).
 	iterator := index newIterator.
 	2501 to: 3500 do: [ :n |
 	iterator at: n add: (n asByteArrayOfSize: 8) ].
@@ -483,7 +475,7 @@ SoilBTreeTest >> testFreePageReuseAtEndAppend [
 	self assert: index headerPage firstFreePageIndex equals: 0.
 	"as the new entries did not fit exactly we have one more page at the 
 	end which should have update the header page"
-	self assert: index headerPage lastPageOffset equals: 21
+	self assert: index headerPage lastPageOffset equals: 12
 ]
 
 { #category : #tests }
@@ -495,13 +487,13 @@ SoilBTreeTest >> testIndexRewriting [
 	index at: n add: (n asByteArrayOfSize: 8) ].
 	index flush.
 	self assert: index headerPage lastPageOffset equals: 3.
-	self assert: (index pageAt: 3) items size equals: 128.
-	self assert: (index pageAt: 1) items size equals: 126.
+	self assert: (index pageAt: 3) items size equals: 2.
+	self assert: (index pageAt: 1) items size equals: 252.
 	fileSizeBefore := index path size.
 	index newPluggableRewriter rewrite.
 	self assert: index headerPage lastPageOffset equals: 3.
-	self assert: (index pageAt: 3) items size equals: 128.
-	self assert: (index pageAt: 1) items size equals: 126.
+	self assert: (index pageAt: 3) items size equals: 2.
+	self assert: (index pageAt: 1) items size equals: 252.
 
 	self assert: index path size equals: fileSizeBefore
 ]
@@ -561,8 +553,8 @@ SoilBTreeTest >> testLastPage [
 	capacity := index firstPage itemCapacity * 100.
 
 	1 to: capacity do: [ :n | index at: n add: (n asByteArrayOfSize: 8) ].
-	self assert: index pages size equals: 200.
-	self assert: index lastPage offset equals: 200.
+	self assert: index pages size equals: 102.
+	self assert: index lastPage offset equals: 102.
 	self assert: index lastPage isLastPage.
 	lastItem := index lastPage itemAt: capacity ifAbsent: [ nil ].
 	self assert: lastItem value equals: (capacity asByteArrayOfSize: 8)
@@ -578,9 +570,10 @@ SoilBTreeTest >> testOverflowCopyOnWriteSplitting [
 	copyOnWrite at: n add: (n asByteArrayOfSize: 8) ].
 	self assert: copyOnWrite pages size equals: 2.
 
+	"keys are appended, so only the last one moves to the new page"
 	page := copyOnWrite pageAt: 3.
-	self assert: page numberOfItems equals: 127.
-	self assert: page items first key equals: 253.
+	self assert: page numberOfItems equals: 1.
+	self assert: page items first key equals: 505.
 	self assert: page items last key asByteArray equals: #[ 1 249 ]
 ]
 
@@ -643,9 +636,9 @@ SoilBTreeTest >> testRecyclePage [
 		offset + 2 to: offset + capacity do: [ :n |
 		index at: n add: (n asByteArrayOfSize: 8) ].
 		offset := offset + capacity ].
-	self assert: index pages size equals: 13.
+	self assert: index pages size equals: 8.
 	index recyclePage: (index pages at: 3).
-	self assert: index pages size equals: 13.
+	self assert: index pages size equals: 8.
 	"page 3 is the recycled page"
 	self assert: index firstFreePage offset equals: 3.
 	"the page is a free page"
@@ -658,8 +651,8 @@ SoilBTreeTest >> testRecyclePage [
 	iterator := index newIterator.
 	counter := 0.
 	iterator pagesDo: [ :page | counter := counter + 1 ].
-	"13 - 1 indexPage - 1 recycled page"
-	self assert: counter equals: 11
+	"8 - 1 indexPage - 1 recycled page"
+	self assert: counter equals: 6
 ]
 
 { #category : #tests }
@@ -682,7 +675,7 @@ SoilBTreeTest >> testRemoveAllFromPage [
 
 	index removeKey: 247.
 	index removeKey: 272.
-	self assert: (index pageAt: 4) isFreePage.
+	self assert: (index pageAt: 11) isFreePage.
 	self assert: index values size equals: entries size - 2.
 
 	"We can search for a key that is in a page after the empty page"
@@ -707,19 +700,19 @@ SoilBTreeTest >> testRemoveFromIndex [
 	"can we find all the keys we added?"
 	entries do: [ :each |
 		self assertSoilDuplicate: (index at: each) equals: (each asByteArrayOfSize: 8) ].
-	"page 10 is the index page that has the index"
-	self assert: (index pageAt: 10) items last key equals: 335.
+	"page 13 is the data page that has 335 as its last key"
+	self assert: (index pageAt: 13) items last key equals: 335.
 	"now we remove 335"
 	index removeKey: 335.
 	"it is removed"
 	self assert: (index at: 335 ifAbsent: [ true ]).
-	"and the index is removed, too"
-	self deny: (index pageAt: 10) items last key equals: 335.
+	"and the page does not hold it anymore"
+	self deny: (index pageAt: 13) items last key equals: 335.
 	"we can add it back"
 	index at: 335 add: (335 asByteArrayOfSize: 8).
-	self assert: (index pageAt: 10) items last key equals: 335.
+	self assert: (index pageAt: 13) items last key equals: 335.
 	self
-		assert: (index pageAt: 10) items last value
+		assert: (index pageAt: 13) items last value
 		equals: (335 asByteArrayOfSize: 8)
 ]
 
@@ -811,6 +804,24 @@ SoilBTreeTest >> testSize [
 	index at: capacity + 1 add: (capacity + 1 asByteArrayOfSize: 8).
 	self assert: index pages size equals: 3.
 	self assert: index size equals: capacity + 1
+]
+
+{ #category : #tests }
+SoilBTreeTest >> testSplitInHalfWhenNotAppending [
+
+	| capacity |
+	capacity := index headerPage itemCapacity.
+	"fill the first page with even keys, one short of a split"
+	2 to: capacity - 1 * 2 by: 2 do: [ :n | index at: n add: (n asByteArrayOfSize: 8) ].
+	self assert: index pages size equals: 2.
+	self assert: (index pageAt: 1) numberOfItems equals: 252.
+	"a key that is not appended at the end splits the full page in half"
+	index at: 1 add: (1 asByteArrayOfSize: 8).
+	self assert: index pages size equals: 3.
+	self assert: (index pageAt: 1) numberOfItems equals: 126.
+	self assert: (index pageAt: 1) items first key equals: 1.
+	self assert: (index pageAt: 3) numberOfItems equals: 127.
+	self assert: (index pageAt: 3) items first key equals: 252
 ]
 
 { #category : #tests }

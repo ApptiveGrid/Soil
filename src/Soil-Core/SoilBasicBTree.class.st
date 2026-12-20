@@ -210,9 +210,13 @@ SoilBasicBTree >> splitIndexPage: page [
 ]
 
 { #category : #splitting }
-SoilBasicBTree >> splitPage: page [ 
+SoilBasicBTree >> splitPage: page appending: aBoolean [
+	"When appending, only the last item moves to the new page, so that a
+	page filled by ascending keys stays full instead of half empty"
 	| newPage |
-	newPage := page split: store allocatePage.
+	newPage := aBoolean
+		ifTrue: [ page moveLastItemTo: store allocatePage ]
+		ifFalse: [ page split: store allocatePage ].
 	"someone else has me as previous"
 	page next ~= 0 ifTrue: [(store pageAt: page next) previous: newPage offset].
 	newPage next: page next.
@@ -220,7 +224,7 @@ SoilBasicBTree >> splitPage: page [
 	newPage previous: page offset.
 	self addDirtyPage: page.
 	self addDirtyPage: newPage.
-	^ newPage 
+	^ newPage
 ]
 
 { #category : #writing }
