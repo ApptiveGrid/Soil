@@ -234,6 +234,32 @@ SoilObjectRepositoryTest >> testSegmentReplacePreservesIndexes [
 ]
 
 { #category : #tests }
+SoilObjectRepositoryTest >> testSegmentReplaceKeepsCacheCounters [
+	"a garbage collection swaps the files and opens the segment again; the record cache counters
+	go on, only the cached records (positions of the old files) are gone"
+	| tx segment clone statistics |
+	tx := soil newTransaction.
+	tx root: (SoilTestGraphRoot new nested: (SoilTestNestedObject new label: #kept)).
+	tx commit.
+	soil checkpoint.
+	segment := soil objectRepository firstSegment.
+	segment flushCachedObjectRecords.
+	segment at: 1.
+	segment at: 1.
+	statistics := segment cache statistics.
+	self assert: statistics misses equals: 1.
+	self assert: statistics hits equals: 1.
+	self assert: segment cache size equals: 1.
+	clone := self verbatimCloneOf: segment.
+	segment replaceWith: clone.
+	statistics := segment cache statistics.
+	self assert: statistics misses equals: 1.
+	self assert: statistics hits equals: 1.
+	self assert: statistics missDurations equals: 1.
+	self assert: segment cache size equals: 0
+]
+
+{ #category : #tests }
 SoilObjectRepositoryTest >> testSegmentReplaceRoundtrip [
 	"replaceWith: swaps in a fully written clone, leaves the DB logically identical,
 	and removes the clone directory (no leftover .gc copy - moveTo: would leak it)."

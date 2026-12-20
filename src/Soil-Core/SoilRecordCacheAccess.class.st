@@ -198,6 +198,13 @@ SoilRecordCacheAccess >> statistics [
 	^ statistics
 ]
 
+{ #category : #'accessing - counters' }
+SoilRecordCacheAccess >> statistics: aSoilRecordCacheAccessStatistics [
+	"count into aSoilRecordCacheAccessStatistics from now on: the counters of a segment go on
+	when its files are replaced and it gets a new access"
+	statistics := aSoilRecordCacheAccessStatistics
+]
+
 { #category : #'accessing - store' }
 SoilRecordCacheAccess >> storeWeight [
 	"the weight held by the whole store: mine and that of every other access at it"
