@@ -891,6 +891,30 @@ SoilIndexedDictionaryTest >> testLastWithTransactionRemoved [
 ]
 
 { #category : #tests }
+SoilIndexedDictionaryTest >> testManyCommitsSplitRootIndexPage [
+	"Enough keys, added over many transactions, for the btree root index page
+	to split inside a copy-on-write transaction. The new index page must not
+	get the offset of a data page allocated in the same transaction"
+
+	| tx n |
+	tx := soil newTransaction.
+	tx root: dict.
+	tx commit.
+	n := 0.
+	44 timesRepeat: [
+		tx := soil newTransaction.
+		1000 timesRepeat: [
+			n := n + 1.
+			tx root at: n put: n ].
+		tx commit ].
+	tx := soil newTransaction.
+	self assert: tx root size equals: n.
+	self assert: (tx root at: 1) equals: 1.
+	self assert: (tx root at: n) equals: n.
+	tx abort
+]
+
+{ #category : #tests }
 SoilIndexedDictionaryTest >> testMoveKey [
 	| tx tx2 |
 	tx := soil newTransaction.

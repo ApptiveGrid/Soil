@@ -26,6 +26,14 @@ SoilCopyOnWriteBTree >> newPage [
 	^ wrapped allocatePage
 ]
 
+{ #category : #'instance creation' }
+SoilCopyOnWriteBTree >> nextPageOffset [
+	"Index pages must draw their offsets from the same counter as data
+	pages, which are allocated in the wrapped index"
+
+	^ wrapped nextPageOffset
+]
+
 { #category : #accessing }
 SoilCopyOnWriteBTree >> persistentIndex [
 	^ wrapped persistentIndex 

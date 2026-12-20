@@ -332,6 +332,21 @@ SoilBTreeTest >> testAtSecondOverflow [
 ]
 
 { #category : #tests }
+SoilBTreeTest >> testCopyOnWriteIndexPageOffsetFollowsDataPages [
+	"A copy-on-write btree allocates data pages in the wrapped index. Its index
+	pages must draw from the same counter, otherwise both get the same offset"
+
+	| copyOnWrite dataPage indexPage |
+	copyOnWrite := index asCopyOnWrite.
+	"fault in the copy of the header page, as a transaction does"
+	copyOnWrite store headerPage.
+	dataPage := copyOnWrite allocatePage.
+	indexPage := copyOnWrite newIndexPage.
+	self deny: indexPage offset equals: dataPage offset.
+	self assert: index headerPage lastPageOffset equals: indexPage offset
+]
+
+{ #category : #tests }
 SoilBTreeTest >> testCreation [
 	"we alwaus create one data page and the root index"
 	self assert: index pages size equals: 2.

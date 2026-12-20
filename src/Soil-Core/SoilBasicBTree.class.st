@@ -119,7 +119,7 @@ SoilBasicBTree >> newIndexPage [
 	^ SoilBTreeIndexPage new 
 		keySize: self keySize;
 		pageSize: self pageSize;
-		offset: self store nextPageOffset;
+		offset: self nextPageOffset;
 		yourself
 ]
 
