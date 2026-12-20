@@ -132,6 +132,32 @@ SoilCachedObjectSegmentTest >> testGarbageCollectGivesAnEmptyAccessWithRightPosi
 ]
 
 { #category : #tests }
+SoilCachedObjectSegmentTest >> testGarbageCollectKeepsTheCounters [
+	"the garbage collection swaps the files and opens the segment again. That is no restart
+	of the counters, only the cached records (positions of the old files) are gone"
+	| segment hits misses missDurations |
+	soil setup cacheObjectRecords: 1000.
+	segment := self segment.
+	self commitLabels: #('one' 'two' 'three').
+	segment flushCachedObjectRecords.
+	self labels.
+	self labels.
+	hits := segment cache statistics hits.
+	misses := segment cache statistics misses.
+	missDurations := segment cache statistics missDurations.
+	self assert: hits > 0.
+	self assert: misses > 0.
+	self assert: missDurations > 0.
+	soil checkpoint.
+	soil garbageCollect.
+	"the garbage collection may read through the segment itself, so no equality"
+	self assert: segment cache statistics hits >= hits.
+	self assert: segment cache statistics misses >= misses.
+	self assert: segment cache statistics missDurations >= missDurations.
+	self assert: segment cache size equals: 0
+]
+
+{ #category : #tests }
 SoilCachedObjectSegmentTest >> testMaximumEntryWeightIsReachable [
 	"records heavier than the maximum are passed through, lighter ones are cached"
 	| ids |

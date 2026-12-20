@@ -114,8 +114,13 @@ SoilCachedObjectSegment >> recordCache [
 { #category : #gc }
 SoilCachedObjectSegment >> replaceWith: aCloneSegment [
 	"the cached records carry positions of the files that are replaced, drop them. Opening
-	after the swap gives me an empty access already, this is for the one that stays"
+	after the swap gives me an empty access already, this is for the one that stays. The
+	new access goes on counting where the old one stopped: a garbage collection is no
+	restart of the counters, they are only reset by a real close"
+	| statistics |
+	statistics := cache statistics.
 	super replaceWith: aCloneSegment.
+	cache statistics: statistics.
 	self flushCachedObjectRecords
 ]
 
