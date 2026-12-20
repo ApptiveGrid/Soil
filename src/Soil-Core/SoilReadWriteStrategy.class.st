@@ -4,7 +4,7 @@ Class {
 	#instVars : [
 		'records'
 	],
-	#category : #'Soil-Core'
+	#category : #'Soil-Core-Model'
 }
 
 { #category : #testing }

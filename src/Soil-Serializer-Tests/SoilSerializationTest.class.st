@@ -112,7 +112,7 @@ SoilSerializationTest >> testSerializationCompiledMethodLayout [
 { #category : #'tests-layouts' }
 SoilSerializationTest >> testSerializationCompiledMethodLayoutCompiledBlock [
 	| object serialized materialized |
- 	"This tests CompiledBlock. we use a clean block for now"
+	
  	object := [1+2 "clean block"] compiledBlock.
 
  	self assert: object class classLayout class equals: CompiledMethodLayout.
@@ -120,7 +120,24 @@ SoilSerializationTest >> testSerializationCompiledMethodLayoutCompiledBlock [
 
  	materialized := self materializeFromBytes: serialized.
 
- 	"for #= we need equal outercode to be the same, too"
+	self assert: materialized bytecodes equals: object bytecodes.
+ 	self assert: materialized literals equals: object literals.
+ 	self assert: materialized class classLayout class equals: CompiledMethodLayout
+]
+
+{ #category : #'test-blocks' }
+SoilSerializationTest >> testSerializationCompiledMethodLayoutCompiledBlockWithGlobal [
+	| object serialized materialized |
+ 	"This tests CompiledBlock serialization"
+ 	object := [Object] compiledBlock.
+
+ 	self assert: object class classLayout class equals: CompiledMethodLayout.
+ 	serialized := self serializeToBytes: object.
+
+ 	materialized := self materializeFromBytes: serialized.
+	
+	self assert: object literals first identicalTo: materialized  literals first.
+
 	self assert: materialized bytecodes equals: object bytecodes.
  	self assert: materialized literals equals: object literals.
  	self assert: materialized class classLayout class equals: CompiledMethodLayout

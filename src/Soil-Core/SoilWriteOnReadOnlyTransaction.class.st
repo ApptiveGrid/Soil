@@ -4,7 +4,7 @@ Class {
 	#instVars : [
 		'object'
 	],
-	#category : #'Soil-Core-Model'
+	#category : #'Soil-Core-Error'
 }
 
 { #category : #accessing }
