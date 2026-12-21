@@ -28,11 +28,22 @@ SoilBTreeIndexPage >> find: aKey with: aBTree [
 
 { #category : #searching }
 SoilBTreeIndexPage >> findKey: aKey [
-	items
-		reverseDo: [ :each |
-			each key <= aKey 
-				ifTrue: [ ^ each ] ].
-	^nil
+	"answer the item with the largest key that is <= aKey, or nil if all keys are after it.
+	This is the item whose page can contain aKey"
+	| low high last |
+	items isEmpty ifTrue: [ ^ nil ].
+	"when appending, it is always the last one"
+	last := items last.
+	last key <= aKey ifTrue: [ ^ last ].
+	"binary search: the keys up to low are <= aKey, those from high on are after it"
+	low := 0.
+	high := items size.
+	[ high - low > 1 ] whileTrue: [ | middle |
+		middle := low + high // 2.
+		(items at: middle) key <= aKey
+			ifTrue: [ low := middle ]
+			ifFalse: [ high := middle ] ].
+	^ low = 0 ifTrue: [ nil ] ifFalse: [ items at: low ]
 ]
 
 { #category : #initialization }
