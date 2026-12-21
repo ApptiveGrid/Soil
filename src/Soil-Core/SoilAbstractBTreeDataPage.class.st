@@ -45,31 +45,26 @@ SoilAbstractBTreeDataPage >> initialize [
 { #category : #adding }
 SoilAbstractBTreeDataPage >> insertItem: anItem for: iterator [
 
-	| newPage pageWithItem returnValue return keyIndex appending |
+	| index newPage pageWithItem replaced return appending |
 
-	iterator index addDirtyPage: self.
+	index := iterator index.
+	index addDirtyPage: self.
 
-	return := SoilBTreeReturnWrapper new returnValue: (self valueAt: anItem key).
-	
-	keyIndex := iterator index hasUniqueKeys 
-		ifTrue: [ self itemIndexForKey: anItem key ] 
-		ifFalse: [ self itemIndexForKey: anItem key value: anItem value ]. 
-	keyIndex > 0
-		ifTrue: [
-			"overwriting a key does not change the size of an index"
-			returnValue := (self itemAt: anItem key put: anItem value) value ]
-		ifFalse: [
-			returnValue := iterator index hasUniqueKeys 
-				ifTrue: [self addItem: anItem ]
-				ifFalse: [ self addItemDuplicate: anItem ]. 
-			iterator index increaseSize].
+	replaced := index hasUniqueKeys 
+		ifTrue: [ self addItem: anItem ]
+		ifFalse: [ 
+			(self itemIndexForKey: anItem key value: anItem value) > 0
+				ifTrue: [ self itemAt: anItem key put: anItem value ]
+				ifFalse: [ self addItemDuplicate: anItem ] ].
+	"overwriting a key does not change the size of an index"
+	replaced ifNil: [ index increaseSize ].
 			
-	return := SoilBTreeReturnWrapper new returnValue: returnValue.
+	return := SoilBTreeReturnWrapper new returnValue: replaced value.
 
 	self hasRoom ifTrue: [  iterator currentPage: self. ^ return ].
 	"We have to split"
 	appending := self isAppendOf: anItem.
-	newPage := iterator index splitPage: self appending: appending.
+	newPage := index splitPage: self appending: appending.
 	"newPage is the one with the small values"
 	pageWithItem := ((self smallestKey <= anItem key)
 						ifTrue: [ newPage ]

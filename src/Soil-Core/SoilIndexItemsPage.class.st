@@ -107,20 +107,6 @@ SoilIndexItemsPage >> asSoilFreePage [
 		markDirty
 ]
 
-{ #category : #accessing }
-SoilIndexItemsPage >> associationAt: anInteger [ 
-	^ self
-		associationAt: anInteger 
-		ifAbsent: nil
-]
-
-{ #category : #accessing }
-SoilIndexItemsPage >> associationAt: anInteger ifAbsent: aBlock [
-	^ items 
-		findBinary: [ :each | anInteger - each key] 
-		ifNone: [ aBlock value ].
-]
-
 { #category : #testing }
 SoilIndexItemsPage >> canBeRemoved [
 	^ self presentItemCount == 0
@@ -435,20 +421,6 @@ SoilIndexItemsPage >> setItems: aCollection [
 { #category : #accessing }
 SoilIndexItemsPage >> smallestKey [
 	^ items first key
-]
-
-{ #category : #accessing }
-SoilIndexItemsPage >> valueAt: anInteger [ 
-	^ self 
-		valueAt: anInteger 
-		ifAbsent: nil 
-]
-
-{ #category : #accessing }
-SoilIndexItemsPage >> valueAt: anInteger ifAbsent: aBlock [
-	^ (self 
-		associationAt: anInteger
-		ifAbsent: aBlock) value
 ]
 
 { #category : #accessing }

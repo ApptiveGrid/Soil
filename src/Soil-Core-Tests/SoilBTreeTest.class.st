@@ -536,6 +536,24 @@ SoilBTreeTest >> testIndexRewritingWithCleaning [
 ]
 
 { #category : #tests }
+SoilBTreeTest >> testInsertAnswersReplacedValue [
+	"adding answers the value that was replaced, and only a new item changes the size"
+	| one two |
+	one := 1 asByteArrayOfSize: 8.
+	two := 2 asByteArrayOfSize: 8.
+	self assert: (index basicAt: 5 add: one) isNil.
+	self assert: index size equals: 1.
+	"the same value again"
+	self assert: (index basicAt: 5 add: one) equals: one.
+	self assert: index size equals: 1.
+	"another value replaces the first one, or is added to it when keys can be duplicate"
+	self assert: (index basicAt: 5 add: two) equals: (uniqueKeys ifTrue: [ one ] ifFalse: [ nil ]).
+	self assert: index size equals: (uniqueKeys ifTrue: [ 1 ] ifFalse: [ 2 ]).
+	self assertCollection: (uniqueKeys ifTrue: [ { index at: 5 } ] ifFalse: [ index at: 5 ])
+		hasSameElements: (uniqueKeys ifTrue: [ { two } ] ifFalse: [ { one. two } ])
+]
+
+{ #category : #tests }
 SoilBTreeTest >> testIsEmpty [
 
 	self assert: index isEmpty.
