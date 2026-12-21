@@ -17,6 +17,26 @@ SoilIndexedDictionaryTest class >> testParameters [
 		yourself
 ]
 
+{ #category : #asserting }
+SoilIndexedDictionaryTest >> assertDictHasExactly: aCollection [
+	"found by key and by following the links between the pages in both directions. Sizes
+	and booleans keep the message of a failure short"
+	| tx root forward backward |
+	tx := soil newTransaction.
+	[ root := tx root.
+	forward := OrderedCollection new.
+	root do: [ :each | forward add: each ].
+	backward := OrderedCollection new.
+	root reverseDo: [ :each | backward add: each ].
+	self assert: root size equals: aCollection size.
+	self assert: forward size equals: aCollection size.
+	self assert: backward size equals: aCollection size.
+	self assert: forward asArray = aCollection asArray.
+	self assert: backward reversed asArray = aCollection asArray.
+	aCollection do: [ :n | self assert: (root at: n) equals: n ] ]
+		ensure: [ tx abort ]
+]
+
 { #category : #accessing }
 SoilIndexedDictionaryTest >> backend [
 
@@ -30,8 +50,39 @@ SoilIndexedDictionaryTest >> backend: anObject [
 ]
 
 { #category : #accessing }
+SoilIndexedDictionaryTest >> fillDictWith: aCollection [
+	| tx |
+	tx := soil newTransaction.
+	tx root: dict.
+	aCollection do: [ :n | dict at: n put: n ].
+	tx commit.
+	self reopen
+]
+
+{ #category : #accessing }
+SoilIndexedDictionaryTest >> keysOfPageInTheMiddle [
+	"the keys of a page that has pages before and after it, so all of them can be removed"
+	| tx index page |
+	tx := soil newTransaction.
+	index := tx root index persistentIndex.
+	page := index headerPage.
+	2 timesRepeat: [ page := index pageAt: page next ].
+	tx abort.
+	^ (page items collect: [ :each | each key ]) asArray
+]
+
+{ #category : #accessing }
 SoilIndexedDictionaryTest >> path [ 
 	^ 'soil-tests'
+]
+
+{ #category : #accessing }
+SoilIndexedDictionaryTest >> removeKeysAndReopen: aCollection [
+	| tx |
+	tx := soil newTransaction.
+	aCollection do: [ :n | tx root removeKey: n ].
+	tx commit.
+	self reopen
 ]
 
 { #category : #running }
@@ -758,6 +809,21 @@ SoilIndexedDictionaryTest >> testFreePageReuse [
 ]
 
 { #category : #tests }
+SoilIndexedDictionaryTest >> testFreePageReuseAfterReopen [
+	"a removed page is written as a free page, so it can be used again when a page is
+	split. The old page was written, and the split failed on it"
+	| keys tx |
+	self fillDictWith: (1 to: 1000).
+	keys := self keysOfPageInTheMiddle.
+	self removeKeysAndReopen: keys.
+	tx := soil newTransaction.
+	1001 to: 1500 do: [ :n | tx root at: n put: n ].
+	tx commit.
+	self reopen.
+	self assertDictHasExactly: ((1 to: 1500) asArray copyWithoutAll: keys)
+]
+
+{ #category : #tests }
 SoilIndexedDictionaryTest >> testFreePages [ 
 	| tx tx2 index indexManager |
 	indexManager := soil objectRepository firstSegment indexManager.
@@ -1364,6 +1430,25 @@ SoilIndexedDictionaryTest >> testRecoverMulitpleDuplicateKeysAdd [
 ]
 
 { #category : #tests }
+SoilIndexedDictionaryTest >> testRemoveFirstKeyOfPageAndThenThePageAfterReopen [
+	"without its first key, a page still has that key in the index page above. So the entry
+	was not found when the page was removed later, and looking up a key led to a free page"
+	| keys tx |
+	self fillDictWith: (1 to: 1000).
+	keys := self keysOfPageInTheMiddle.
+	self removeKeysAndReopen: { keys first }.
+	self removeKeysAndReopen: keys allButFirst.
+	self assertDictHasExactly: ((1 to: 1000) asArray copyWithoutAll: keys).
+	"keys of the removed page can be looked up and added again"
+	tx := soil newTransaction.
+	keys do: [ :n | self assert: (tx root at: n ifAbsent: [ nil ]) isNil ].
+	keys do: [ :n | tx root at: n put: n ].
+	tx commit.
+	self reopen.
+	self assertDictHasExactly: (1 to: 1000)
+]
+
+{ #category : #tests }
 SoilIndexedDictionaryTest >> testRemoveKey [
 	| tx tx2 tag return |
 	tx := soil newTransaction.
@@ -1510,6 +1595,17 @@ SoilIndexedDictionaryTest >> testRemoveKeyWithTwoTransactions [
 ]
 
 { #category : #tests }
+SoilIndexedDictionaryTest >> testRemovePageInTheMiddleAfterReopen [
+	"the pages before and after a removed page are linked to each other. That was not
+	written, so the removed page was still in between"
+	| keys |
+	self fillDictWith: (1 to: 1000).
+	keys := self keysOfPageInTheMiddle.
+	self removeKeysAndReopen: keys.
+	self assertDictHasExactly: ((1 to: 1000) asArray copyWithoutAll: keys)
+]
+
+{ #category : #tests }
 SoilIndexedDictionaryTest >> testRemovePagesConcurrent [
 	| tx tx2 index indexManager tx3 tx4 |
 	indexManager := soil objectRepository firstSegment indexManager.
@@ -1556,7 +1652,7 @@ SoilIndexedDictionaryTest >> testRemovePagesSequential [
 	index := indexManager indexes anyOne.
 	self assert: index dirtyPages size equals: 0.
 	self assert: indexManager dirtyIndexes size equals: 0.
-	self assert: (index pages select: #needsWrite) size equals: ((backend = SoilBTree) ifTrue: [1] ifFalse: [0])
+	self assert: (index pages select: #needsWrite) size equals: 0
 ]
 
 { #category : #'tests - concurrent' }
@@ -1684,6 +1780,20 @@ SoilIndexedDictionaryTest >> testSize [
 	tx2 := soil newTransaction.
 	"and test last"
 	self assert: tx2 root size equals: 2
+]
+
+{ #category : #tests }
+SoilIndexedDictionaryTest >> testSplitPageInTheMiddleAfterReopen [
+	"the page after the new one is linked back to the new page. That was not written, so
+	iterating backwards left out the new page"
+	| keys tx |
+	self fillDictWith: (10 to: 10000 by: 10).
+	keys := self keysOfPageInTheMiddle.
+	tx := soil newTransaction.
+	keys do: [ :n | tx root at: n + 1 put: n + 1 ].
+	tx commit.
+	self reopen.
+	self assertDictHasExactly: ((10 to: 10000 by: 10) asArray , (keys collect: [ :n | n + 1 ])) sorted
 ]
 
 { #category : #tests }

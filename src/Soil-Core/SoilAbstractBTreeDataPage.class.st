@@ -111,7 +111,8 @@ SoilAbstractBTreeDataPage >> next [
 
 { #category : #accessing }
 SoilAbstractBTreeDataPage >> next: anInteger [
-	next := anInteger
+	next := anInteger.
+	needWrite := true
 ]
 
 { #category : #accessing }
@@ -126,7 +127,8 @@ SoilAbstractBTreeDataPage >> previous [
 
 { #category : #accessing }
 SoilAbstractBTreeDataPage >> previous: anObject [
-	previous := anObject
+	previous := anObject.
+	needWrite := true
 ]
 
 { #category : #accessing }
