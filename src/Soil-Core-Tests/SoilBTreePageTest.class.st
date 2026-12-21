@@ -50,6 +50,24 @@ SoilBTreePageTest >> testDataPageSizeOfHeader [
 ]
 
 { #category : #tests }
+SoilBTreePageTest >> testFindKey [
+	"answer the item with the largest key that is not after the key we look for, for all
+	page sizes: even, odd and just one item"
+	1 to: 9 do: [ :size | | page items |
+		items := (1 to: size) collect: [ :i | i * 10 -> i ].
+		page := SoilBTreeIndexPage new.
+		page setItems: items asOrderedCollection.
+		0 to: size + 1 * 10 do: [ :key | | expected |
+			expected := items reversed detect: [ :each | each key <= key ] ifNone: [ nil ].
+			self assert: (page findKey: key) identicalTo: expected ] ]
+]
+
+{ #category : #tests }
+SoilBTreePageTest >> testFindKeyEmptyPage [
+	self assert: (SoilBTreeIndexPage new findKey: 1) isNil
+]
+
+{ #category : #tests }
 SoilBTreePageTest >> testHeaderPageSizeOfHeader [
 	| page bytes |
 	page := SoilBTreeHeaderPage new 
