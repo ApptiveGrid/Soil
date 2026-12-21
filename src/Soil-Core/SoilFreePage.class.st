@@ -102,12 +102,20 @@ SoilFreePage >> next [
 { #category : #accessing }
 SoilFreePage >> next: anObject [
 
-	next := anObject
+	next := anObject.
+	needWrite := true
 ]
 
 { #category : #accessing }
 SoilFreePage >> pageIndexes [
 	^ pageIndexes
+]
+
+{ #category : #copying }
+SoilFreePage >> postCopy [
+	"a transaction works on copies of the pages and must not change the list of the index"
+	super postCopy.
+	pageIndexes := pageIndexes copy
 ]
 
 { #category : #reading }
