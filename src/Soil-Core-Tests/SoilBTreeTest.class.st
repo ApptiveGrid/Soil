@@ -332,6 +332,22 @@ SoilBTreeTest >> testAtSecondOverflow [
 ]
 
 { #category : #tests }
+SoilBTreeTest >> testCopyOnWritePageAllocation [
+	"A copy-on-write btree allocates data and index pages in its own copy:
+	from one counter, so they never share an offset, and without touching
+	the wrapped index, whose pages the commit allocates again"
+
+	| copyOnWrite lastPageOffset dataPage indexPage |
+	lastPageOffset := index headerPage lastPageOffset.
+	copyOnWrite := index asCopyOnWrite.
+	dataPage := copyOnWrite allocatePage.
+	indexPage := copyOnWrite newIndexPage.
+	self deny: indexPage offset equals: dataPage offset.
+	self assert: copyOnWrite headerPage lastPageOffset equals: lastPageOffset + 2.
+	self assert: index headerPage lastPageOffset equals: lastPageOffset
+]
+
+{ #category : #tests }
 SoilBTreeTest >> testCreation [
 	"we alwaus create one data page and the root index"
 	self assert: index pages size equals: 2.
@@ -576,7 +592,9 @@ SoilBTreeTest >> testOverflowCopyOnWriteSplitting [
 	capacity := copyOnWrite headerPage itemCapacity.
 	1 to: capacity * 2 by: 2 do: [ :n |
 	copyOnWrite at: n add: (n asByteArrayOfSize: 8) ].
-	self assert: copyOnWrite pages size equals: 2.
+	"the page split off is allocated in the copy, not in the wrapped index"
+	self assert: copyOnWrite pages size equals: 3.
+	self assert: index headerPage lastPageOffset equals: 2.
 
 	page := copyOnWrite pageAt: 3.
 	self assert: page numberOfItems equals: 127.
