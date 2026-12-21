@@ -170,7 +170,7 @@ SoilBasicBTree >> pageClass [
 
 { #category : #removing }
 SoilBasicBTree >> removePage: aPage [
-	| previousPage |
+	| previousPage nextPage |
 	"only remove if not header page (> 1)"
 	(aPage offset > 1) ifFalse: [ ^ aPage ].
 	
@@ -181,15 +181,16 @@ SoilBasicBTree >> removePage: aPage [
 
 	previousPage := self pageAt: aPage previous.
 	previousPage next: aPage next.
+	self addDirtyPage: previousPage.
 	
 	aPage next == 0 ifFalse:  [  
 		"if we are not the last page"
-	 	(self pageAt: aPage next) previous: aPage previous].
-			
-	self addDirtyPage: previousPage.
-	"now remove all keys, this will update the index pages"
-	
-	aPage items reverseDo: [ :item | item ifNotNil: [self basicRemoveKey: item key value: item value  ]].
+		nextPage := self pageAt: aPage next.
+		nextPage previous: aPage previous.
+		self addDirtyPage: nextPage ].
+
+	"no index page should point to aPage"
+	self rootPage removeEntryOf: aPage for: self.
 	"remove the page from the store"
 	store removePageAt: aPage offset.
 	^ aPage 
@@ -213,12 +214,15 @@ SoilBasicBTree >> splitIndexPage: page [
 SoilBasicBTree >> splitPage: page appending: aBoolean [
 	"When appending, only the last item moves to the new page, so that a
 	page filled by ascending keys stays full instead of half empty"
-	| newPage |
+	| newPage nextPage |
 	newPage := aBoolean
 		ifTrue: [ page moveLastItemTo: store allocatePage ]
 		ifFalse: [ page split: store allocatePage ].
 	"someone else has me as previous"
-	page next ~= 0 ifTrue: [(store pageAt: page next) previous: newPage offset].
+	page next ~= 0 ifTrue: [
+		nextPage := store pageAt: page next.
+		nextPage previous: newPage offset.
+		self addDirtyPage: nextPage ].
 	newPage next: page next.
 	page next: newPage offset.
 	newPage previous: page offset.

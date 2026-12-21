@@ -42,7 +42,8 @@ SoilBTreeHeaderPage >> firstFreePageIndex [
 { #category : #accessing }
 SoilBTreeHeaderPage >> firstFreePageIndex: anObject [
 
-	firstFreePageIndex := anObject
+	firstFreePageIndex := anObject.
+	needWrite := true
 ]
 
 { #category : #utilities }

@@ -24,10 +24,10 @@ Class {
 }
 
 { #category : #adding }
-SoilIndex >> addDirtyPage: aPage [ 
-	dirtyPages 
-		at: aPage offset 
-		ifAbsentPut: [ aPage ]
+SoilIndex >> addDirtyPage: aPage [
+	"the last page wins: in one commit a free page can change and then be replaced by the
+	page that uses it again. They have the same offset, but only the new one is to be written"
+	dirtyPages at: aPage offset put: aPage
 ]
 
 { #category : #adding }
