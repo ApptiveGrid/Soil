@@ -4,7 +4,7 @@ Class {
 	#instVars : [
 		'ignoreWriteAttempts'
 	],
-	#category : #'Soil-Core'
+	#category : #'Soil-Core-Model'
 }
 
 { #category : #public }

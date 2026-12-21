@@ -1,5 +1,5 @@
 Class {
 	#name : #SoilCommitError,
 	#superclass : #SoilError,
-	#category : #'Soil-Core-Model'
+	#category : #'Soil-Core-Error'
 }

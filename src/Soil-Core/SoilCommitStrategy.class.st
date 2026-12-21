@@ -5,7 +5,7 @@ Class {
 		'transaction',
 		'autoMigration'
 	],
-	#category : #'Soil-Core'
+	#category : #'Soil-Core-Model'
 }
 
 { #category : #public }

@@ -1,7 +1,7 @@
 Class {
 	#name : #SoilManualTrackingStrategy,
 	#superclass : #SoilReadWriteStrategy,
-	#category : #'Soil-Core'
+	#category : #'Soil-Core-Model'
 }
 
 { #category : #public }

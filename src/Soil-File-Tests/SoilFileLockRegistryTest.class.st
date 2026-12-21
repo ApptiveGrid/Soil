@@ -183,22 +183,26 @@ SoilFileLockRegistryTest >> testLockSameRangeSameContext [
 
 { #category : #tests }
 SoilFileLockRegistryTest >> testLockSameRangeTwoProcesses [
-	| registry pOneFailed pTwoFailed |
+	"the second process asks for the range the first one holds, and is refused. Each
+	step waits for the one before to be done, not for a time span: on a slow machine
+	the processes may run as late as they like"
+	| registry firstDone secondDone firstError secondError |
 	registry := SoilFileLockRegistry forPath: '/tmp/foo'.
-	pOneFailed := false.
-	pTwoFailed := false.
-	[ 
-		[ registry lockFrom: 100 to: 1000 for: Processor activeProcess ] 
-			on: Error do: [ :err| Transcript show: err messageText; cr. pOneFailed := true ] ] fork.
-	[ 
-		50 milliSeconds wait.
-	   [ registry lockFrom: 100 to: 1000 for: Processor activeProcess ] 
-			on: Error do: [ :err| pTwoFailed := true ]  ] fork.
-	100 milliSeconds wait.
-	self assert: registry numberOfLocks equals: 1.
-	self deny: pOneFailed.
-	self assert: pTwoFailed.
-	
+	firstDone := Semaphore new.
+	secondDone := Semaphore new.
+	[ [ [ registry lockFrom: 100 to: 1000 for: Processor activeProcess ]
+		on: Error
+		do: [ :error | firstError := error ] ]
+			ensure: [ firstDone signal ] ] fork.
+	self deny: (firstDone waitTimeoutSeconds: 5).
+	[ [ [ registry lockFrom: 100 to: 1000 for: Processor activeProcess ]
+		on: Error
+		do: [ :error | secondError := error ] ]
+			ensure: [ secondDone signal ] ] fork.
+	self deny: (secondDone waitTimeoutSeconds: 5).
+	self assert: firstError isNil.
+	self assert: (secondError isKindOf: SoilAlreadyLocked).
+	self assert: registry numberOfLocks equals: 1
 ]
 
 { #category : #tests }
