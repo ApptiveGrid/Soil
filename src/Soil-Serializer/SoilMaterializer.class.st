@@ -111,11 +111,10 @@ SoilMaterializer >> nextClass [
 ]
 
 { #category : #reading }
-SoilMaterializer >> nextCompiledBlock11: aClass [
+SoilMaterializer >> nextCompiledBlock11: aClass header: header [
 
- 	| header bytecodesSize compiledBlock |
+ 	| bytecodesSize compiledBlock |
 
- 	header := self nextSoilObject.
  	bytecodesSize := self nextLengthEncodedInteger.
 	
  	compiledBlock := aClass
@@ -125,7 +124,7 @@ SoilMaterializer >> nextCompiledBlock11: aClass [
 	self registerObject: compiledBlock.
 
  	"first the literals
- 	note: we omit the outer code here as we store clean blocks"
+ 	note: the outer code is not stored, see #nextCompiledBlock:"
  	1 to: compiledBlock numLiterals - 1 do: [:i | 
  				compiledBlock literalAt: i put: self nextSoilObject ].			
 	self relookupLiteralVariablesOf: compiledBlock.
@@ -141,12 +140,11 @@ SoilMaterializer >> nextCompiledBlock11: aClass [
 ]
 
 { #category : #reading }
-SoilMaterializer >> nextCompiledBlock12: aClass [
+SoilMaterializer >> nextCompiledBlock12: aClass header: header [
 
 	"Only used on Pharo 12 and newer. Pharo 11 does not implement #basicNew:header:"
 	<ignoreNotImplementedSelectors: #(basicNew:header:)>
-	| header bytecodesSize compiledBlock |
-	header := self nextSoilObject.
+	| bytecodesSize compiledBlock |
 	bytecodesSize := self nextLengthEncodedInteger.
 
 	compiledBlock := aClass basicNew: bytecodesSize header: header.
@@ -154,7 +152,7 @@ SoilMaterializer >> nextCompiledBlock12: aClass [
 	self registerObject: compiledBlock.
 
 	"first the literals
- 	note: we omit the outer code here as we store clean blocks"
+ 	note: the outer code is not stored, see #nextCompiledBlock:"
 	1 to: compiledBlock numLiterals - 1 do: [ :i |
 	compiledBlock literalAt: i put: self nextSoilObject ].
 	self relookupLiteralVariablesOf: compiledBlock.
@@ -167,10 +165,43 @@ SoilMaterializer >> nextCompiledBlock12: aClass [
 
 { #category : #reading }
 SoilMaterializer >> nextCompiledBlock: aClass [
+	| header imageBlock index compiledBlock |
+	header := self nextSoilObject.
+	"a true instead of the header: the block was stored with its place in the image, see
+	SoilSerializer>>#nextPutPathOfCompiledBlock:"
+	header == true ifTrue: [
+		imageBlock := self nextCompiledBlockInImage.
+		header := self nextSoilObject ].
+	index := objects size + 1.
 	"API changed from version 12 on"
- 	^ SystemVersion current major < 12
-		ifTrue: [self nextCompiledBlock11: aClass]
-		ifFalse: [self nextCompiledBlock12: aClass]
+	compiledBlock := SystemVersion current major < 12
+		ifTrue: [ self nextCompiledBlock11: aClass header: header ]
+		ifFalse: [ self nextCompiledBlock12: aClass header: header ].
+	(imageBlock isNotNil and: [ compiledBlock soilHasSameCodeAs: imageBlock ])
+		ifFalse: [ ^ compiledBlock ].
+	"The code did not change: answer the block of the image, it knows its outer code. Just
+	setting the outer code of the new block is not enough, as the outer code would not have
+	that block in its literals"
+	objects at: index put: imageBlock.
+	^ imageBlock
+]
+
+{ #category : #reading }
+SoilMaterializer >> nextCompiledBlockInImage [
+	"answer the compiled block that is now at the place a block was stored from, or nil if
+	the class, the method or the block is gone"
+	| className isClassSide selector path class method |
+	className := self basicNextString asByteArray utf8Decoded.
+	isClassSide := self nextByte = 1.
+	selector := self basicNextString asByteArray utf8Decoded.
+	path := self basicNextString asByteArray.
+
+	class := Smalltalk globals at: className asSymbol ifAbsent: [ ^ nil ].
+	class isBehavior ifFalse: [ ^ nil ].
+	isClassSide ifTrue: [ class := class classSide ].
+	method := class compiledMethodAt: selector asSymbol ifAbsent: [ ^ nil ].
+	method isCompiledMethod ifFalse: [ ^ nil ].
+	^ method soilCompiledBlockAtPath: path
 ]
 
 { #category : #reading }
