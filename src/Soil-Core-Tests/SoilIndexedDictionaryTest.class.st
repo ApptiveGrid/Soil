@@ -766,7 +766,7 @@ SoilIndexedDictionaryTest >> testFreePages [
 	1 to: 1300 do: [ :n | dict at: n put: n asString ].
 	tx commit.
 	(backend = SoilBTree) 
-		ifTrue:  [ self assert: indexManager indexes anyOne pages size equals: 12]
+		ifTrue:  [ self assert: indexManager indexes anyOne pages size equals: 7]
 		ifFalse: [ self assert: indexManager indexes anyOne pages size equals: 6].
 		
 	"open a second transaction ..."
@@ -775,9 +775,7 @@ SoilIndexedDictionaryTest >> testFreePages [
 	tx2 commit.
 	index := indexManager indexes anyOne.
 	self deny: index headerPage firstFreePageIndex identicalTo: 0.
-	(backend = SoilBTree) 
-		ifTrue:  [ self assert: index firstFreePage pageIndexes size equals: 5 ]
-		ifFalse: [ self assert: index firstFreePage pageIndexes size equals: 1 ]
+	self assert: index firstFreePage pageIndexes size equals: 1
 ]
 
 { #category : #tests }
@@ -1527,22 +1525,15 @@ SoilIndexedDictionaryTest >> testRemovePagesConcurrent [
 	tx4 := soil newTransaction.
 	300 to: 500 do: [ :n | tx2 root removeKey: n ].
 	tx2 commit.
-	(backend = SoilBTree) 
-		ifTrue: [self assert: (index pages select: #needsCleanup) size equals: 3]
-		ifFalse: [self assert: (index pages select: #needsCleanup) size equals: 2].
+	self assert: (index pages select: #needsCleanup) size equals: 2.
 	501 to: 700 do: [ :n | tx3 root removeKey: n ].
 	tx3 commit.
-	(backend = SoilBTree) 
-		ifTrue: [self assert: (index pages select: #needsCleanup) size equals: 5]
-		ifFalse: [self assert: (index pages select: #needsCleanup) size equals: 3].
+	self assert: (index pages select: #needsCleanup) size equals: 3.
 	
 	701 to: 702 do: [ :n | tx4 root removeKey: n ].
 	tx4 commit.
 	self assert: indexManager dirtyIndexes size equals: 0.
 	self assert: (index pages select: #needsCleanup) size equals: 0.
-
-	
-
 ]
 
 { #category : #tests }
@@ -1558,7 +1549,7 @@ SoilIndexedDictionaryTest >> testRemovePagesSequential [
 	tx2 := soil newTransaction.
 	"we remove all keys from one page to make it empty"
 	(backend = SoilBTree) 
-		ifTrue: [339 to: 451 do: [ :n | tx2 root removeKey: n ]]
+		ifTrue: [450 to: 674 do: [ :n | tx2 root removeKey: n ]]
 		ifFalse: [ 300 to: 700 do: [ :n | tx2 root removeKey: n ]].
 	tx2 commit.
 	indexManager := soil objectRepository firstSegment indexManager.
@@ -1566,8 +1557,6 @@ SoilIndexedDictionaryTest >> testRemovePagesSequential [
 	self assert: index dirtyPages size equals: 0.
 	self assert: indexManager dirtyIndexes size equals: 0.
 	self assert: (index pages select: #needsWrite) size equals: ((backend = SoilBTree) ifTrue: [1] ifFalse: [0])
-	
-
 ]
 
 { #category : #'tests - concurrent' }

@@ -71,6 +71,14 @@ SoilBTreePage >> isIndexPage [
  	^ self subclassResponsibility
 ]
 
+{ #category : #private }
+SoilBTreePage >> moveLastItemTo: newPage [
+
+	newPage setItems: (OrderedCollection with: items removeLast).
+	needWrite := true.
+	^ newPage
+]
+
 { #category : #accessing }
 SoilBTreePage >> pointerSize [
 	"this is the size in bytes used to point to other pages"
