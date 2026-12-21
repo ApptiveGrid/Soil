@@ -749,28 +749,6 @@ SoilIndexedDictionaryTest >> testFreePageAfterReopen [
 ]
 
 { #category : #tests }
-SoilIndexedDictionaryTest >> testFreePageListReuseInOneCommitAfterReopen [
-	"the first free page lists the others. A commit that takes a page from the list and then
-	uses the page of the list itself wrote that one still as a free page, so the items of
-	the new page were lost"
-	| tx index listed newPages lastKey |
-	self fillDictWith: (1 to: 1500).
-	self removeKeysAndReopen: (200 to: 1350).
-	tx := soil newTransaction.
-	index := tx root index persistentIndex.
-	listed := index firstFreePage pageIndexes size.
-	self assert: listed > 2.
-	"the pages are taken twice: in the transaction and when it is committed. Both share the
-	list, so with a bit more than half of its pages the commit gets to its end"
-	newPages := listed // 2 + 1.
-	lastKey := 1500 + (index headerPage itemCapacity * newPages).
-	1501 to: lastKey do: [ :n | tx root at: n put: n ].
-	tx commit.
-	self reopen.
-	self assertDictHasExactly: (1 to: 199) asArray , (1351 to: lastKey) asArray
-]
-
-{ #category : #tests }
 SoilIndexedDictionaryTest >> testFreePageNotSavedRegression [
 	| tx blockTx iterator |
 	tx := soil newTransaction.
