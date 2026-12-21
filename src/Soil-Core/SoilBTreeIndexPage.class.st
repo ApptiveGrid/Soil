@@ -30,20 +30,9 @@ SoilBTreeIndexPage >> find: aKey with: aBTree [
 SoilBTreeIndexPage >> findKey: aKey [
 	"answer the item with the largest key that is <= aKey, or nil if all keys are after it.
 	This is the item whose page can contain aKey"
-	| low high last |
-	items isEmpty ifTrue: [ ^ nil ].
-	"when appending, it is always the last one"
-	last := items last.
-	last key <= aKey ifTrue: [ ^ last ].
-	"binary search: the keys up to low are <= aKey, those from high on are after it"
-	low := 0.
-	high := items size.
-	[ high - low > 1 ] whileTrue: [ | middle |
-		middle := low + high // 2.
-		(items at: middle) key <= aKey
-			ifTrue: [ low := middle ]
-			ifFalse: [ high := middle ] ].
-	^ low = 0 ifTrue: [ nil ] ifFalse: [ items at: low ]
+	^ items
+		findBinary: [ :each | aKey - each key ]
+		ifNone: [ :before | before ]
 ]
 
 { #category : #initialization }
@@ -113,7 +102,7 @@ SoilBTreeIndexPage >> remove: aKey for: aBTree [
 	page := aBTree pageAt: item value.
 	ret := page remove: aKey for: aBTree.
 	"if the key is in the index, we have to update or remove"
-	(self hasKey: aKey) ifTrue: [
+	item key = aKey ifTrue: [
 				aBTree addDirtyPage: self.
 				(ret notNil and: [page isNotEmpty])
 					ifTrue: [ item key: page items first key]
@@ -130,7 +119,7 @@ SoilBTreeIndexPage >> removeItem: anItem for: aBTree [
 	page := aBTree pageAt: item value.
 	ret := page remove: aKey for: aBTree.
 	"if the key is in the index, we have to update or remove"
-	(self hasKey: aKey) ifTrue: [
+	item key = aKey ifTrue: [
 				aBTree addDirtyPage: self.
 				(ret notNil and: [page isNotEmpty])
 					ifTrue: [ item key: page items first key]
