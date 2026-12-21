@@ -448,6 +448,35 @@ SoilIndexedDictionaryTest >> testAddToExistingNonEmptyList [
 ]
 
 { #category : #tests }
+SoilIndexedDictionaryTest >> testAddingADuplicateAgainKeepsTheOthers [
+	"a value that is there already for the key is replaced by itself. It replaced the value
+	of another item with the same key, which was lost"
+	| tx values |
+	tx := soil newTransaction.
+	dict index allowDuplicateKeys.
+	tx root: dict.
+	values := #( 'one' 'two' 'three' 'four' 'five' ) collect: [ :each | each copy ].
+	values do: [ :each | dict at: #testkey put: each ].
+	values do: [ :each | dict at: #testkey put: each ].
+	self assertCollection: ((dict at: #testkey) collect: #yourself) hasSameElements: values.
+	self assert: dict size equals: 5.
+	tx commit.
+	self reopen.
+
+	"the same with values that are read from disk"
+	tx := soil newTransaction.
+	((tx root at: #testkey) collect: #yourself) do: [ :each | tx root at: #testkey put: each ].
+	tx commit.
+	self reopen.
+
+	tx := soil newTransaction.
+	[ self assert: (tx root at: #testkey) size equals: 5.
+	self assertCollection: ((tx root at: #testkey) collect: #yourself) hasSameElements: values.
+	self assert: tx root size equals: 5 ]
+		ensure: [ tx abort ]
+]
+
+{ #category : #tests }
 SoilIndexedDictionaryTest >> testAfterReopen [
 	"test that we can close and re-open the database"
  	| tx |
