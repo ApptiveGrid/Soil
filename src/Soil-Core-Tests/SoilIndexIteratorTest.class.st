@@ -230,9 +230,10 @@ SoilIndexIteratorTest >> testAtAdd [
 			self assert: return equals: 2 asDummySoilObjectId.
 			self assert: (iterator at: 1) equals: 2 asDummySoilObjectId]
 		ifFalse: [ 
-			"we replace, thus return is not nil"
-			self assert: return equals: 1 asDummySoilObjectId.
-			self assertCollection: (iterator at: 1) hasSameElements: {2 asDummySoilObjectId. 2 asDummySoilObjectId}].
+			"we replace the item with the same value, thus return is not nil"
+			self assert: return equals: 2 asDummySoilObjectId.
+			self assert: (iterator at: 1) size equals: 2.
+			self assertCollection: (iterator at: 1) hasSameElements: {1 asDummySoilObjectId. 2 asDummySoilObjectId}].
 ]
 
 { #category : #tests }

@@ -228,16 +228,19 @@ SoilIndexItemsPage >> itemAt: anInteger ifAbsent: aBlock [
 ]
 
 { #category : #accessing }
-SoilIndexItemsPage >> itemAt: key put: anObject [ 
-	items 
-		findBinaryIndex: [ :each |  key - each key ] 
-		do: [:ind | 	| removedItem |
-			removedItem := items at: ind.
-			items at: ind put: (key -> anObject).
-			needWrite := true.
-			^ removedItem ]
-		ifNone: [ KeyNotFound signal: 'this method is just for replacing items' ].
-
+SoilIndexItemsPage >> itemAt: key put: anObject [
+	"With duplicate keys there can be many items for key. If one of them has the value
+	already, it is that one we replace: any other would lose its value"
+	| index removedItem |
+	index := self itemIndexForKey: key value: anObject.
+	index = 0 ifTrue: [ 
+		index := items 
+			findBinaryIndex: [ :each |  key - each key ] 
+			ifNone: [ KeyNotFound signal: 'this method is just for replacing items' ] ].
+	removedItem := items at: index.
+	items at: index put: (key -> anObject).
+	needWrite := true.
+	^ removedItem
 ]
 
 { #category : #accessing }
