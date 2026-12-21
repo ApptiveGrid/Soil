@@ -67,26 +67,26 @@ SoilSerializer >> nextPutClass: aClass [
 ]
 
 { #category : #writing }
-SoilSerializer >> nextPutCompiledBlock: aCompiledMethod [
+SoilSerializer >> nextPutCompiledBlock: aCompiledBlock [
 	
 	| bytecodesPlusTrailerSize |
-	bytecodesPlusTrailerSize := aCompiledMethod size
-	                            - aCompiledMethod initialPC + 1.
+	bytecodesPlusTrailerSize := aCompiledBlock size
+	                            - aCompiledBlock initialPC + 1.
 
+	self nextPutByte: TypeCodeCompiledBlock.
+	self nextPutPathOfCompiledBlock: aCompiledBlock.
 	self
-		nextPutByte: TypeCodeCompiledBlock;
-		nextPutInteger: aCompiledMethod header;
+		nextPutInteger: aCompiledBlock header;
 		nextPutLengthEncodedInteger: bytecodesPlusTrailerSize.
 	"literals
-	Here we have to take care about outer code: just skip it for now (we store clean blocks)
-	It is needed for debugging and printing, but not execution"
+	the last one is the outer code. We do not store it, but where to find the block in the
+	image, see #nextPutPathOfCompiledBlock:"
 
-	1 to: aCompiledMethod numLiterals -1  do: [ :i | 
-		(aCompiledMethod literalAt: i) soilSerialize: self ].
+	1 to: aCompiledBlock numLiterals -1  do: [ :i | 
+		(aCompiledBlock literalAt: i) soilSerialize: self ].
 	
 	"variable part"
-	self nextPutBytesFrom: aCompiledMethod bytecodes
-
+	self nextPutBytesFrom: aCompiledBlock bytecodes
 ]
 
 { #category : #writing }
@@ -155,6 +155,24 @@ SoilSerializer >> nextPutOrderedCollection: aCollection [
 		nextPutByte: TypeCodeOrderedCollection;
 		nextPutLengthEncodedInteger: aCollection size.
 	aCollection do: [:each | each soilSerialize: self ].
+]
+
+{ #category : #writing }
+SoilSerializer >> nextPutPathOfCompiledBlock: aCompiledBlock [
+	"store where the block is in the image: class, selector and the path in the method. With
+	that the materializer can restore the outer code, needed for debugging and printing, but
+	not for execution.
+	A true announces it. Without it the header follows, which is always an integer: this is
+	how all blocks were stored before"
+	| path method |
+	path := aCompiledBlock soilPathInMethod ifNil: [ ^ self ].
+	method := aCompiledBlock method.
+	self
+		nextPutTrue: true;
+		basicNextPutString: method methodClass instanceSide name utf8Encoded;
+		nextPutByte: (method methodClass isClassSide ifTrue: [ 1 ] ifFalse: [ 0 ]);
+		basicNextPutString: method selector utf8Encoded;
+		basicNextPutString: path
 ]
 
 { #category : #writing }

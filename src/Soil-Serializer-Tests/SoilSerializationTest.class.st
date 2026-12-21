@@ -153,8 +153,10 @@ SoilSerializationTest >> testSerializationConstantBlockClosure [
 	self assert: materialized class name equals: #ConstantBlockClosure.
 	"and we can execute it!"
 	self assert: materialized value equals: 1.
-	"but otherCode is nil, we need to improve that somehow"
-	self assert: materialized outerCode isNil
+	"the outer code is restored, from Pharo 13 on"
+	self assert: materialized outerCode identicalTo: (SystemVersion current major < 13
+		ifTrue: [ nil ]
+		ifFalse: [ object outerCode ])
 ]
 
 { #category : #'tests-layouts' }
@@ -304,7 +306,7 @@ SoilSerializationTest >> testSerializationSortedCollectionWithSortBlock [
 
 	materialized := self materializeFromBytes: serialized.
 	self assert: materialized class equals: object class.
-	"not yet equal as the blocks have wrong outerCode, but ok for execution"
+	"not equal, as clean blocks are compared by identity, but the code is the same"
 	self assert: materialized sortBlock compiledBlock bytecodes equals: object sortBlock compiledBlock bytecodes.	
 ]
 

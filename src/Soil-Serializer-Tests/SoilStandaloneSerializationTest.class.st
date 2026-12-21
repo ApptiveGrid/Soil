@@ -11,6 +11,15 @@ Class {
 }
 
 { #category : #helpers }
+SoilStandaloneSerializationTest >> compiledBlockIn: aMethod [
+	"answer the code of the first block of aMethod: depending on the Pharo version, the
+	literal is a clean block or the compiled block itself"
+	| literal |
+	literal := aMethod literals detect: [ :each | each isBlock or: [ each isCompiledBlock ] ].
+	^ literal isBlock ifTrue: [ literal compiledBlock ] ifFalse: [ literal ]
+]
+
+{ #category : #helpers }
 SoilStandaloneSerializationTest >> installVariableOwnerWith: sharedVariables [
 	^ (Object << #SoilTestVariableOwner
 		sharedVariables: sharedVariables;
@@ -22,6 +31,12 @@ SoilStandaloneSerializationTest >> setUp [
 	super setUp.
 	SoilTypeCodes initialize.
 
+]
+
+{ #category : #helpers }
+SoilStandaloneSerializationTest >> skipWithoutPathOfLiteralIndexes [
+	SystemVersion current major < 13 ifTrue: [
+		self skip: 'the outer code is only stored from Pharo 13 on' ]
 ]
 
 { #category : #running }
@@ -36,6 +51,34 @@ SoilStandaloneSerializationTest >> tearDown [
 	super tearDown
 ]
 
+{ #category : #'test-blocks' }
+SoilStandaloneSerializationTest >> testMaterializationBlockStoredWithPath [
+	"the same block, stored with its place: true, class name, 0 for the instance side,
+	selector and path. All Pharo versions can read it, here the class does not exist"
+	| bytes materialized |
+	bytes := #[ 0 50 3 21 ] , 'SoilTestVariableOwner' asByteArray , #[ 0 8 ]
+	         , 'soilTest' asByteArray , #[ 2 1 0 ] , #[ 5 2 4 5 2 81 32 96 94 ].
+
+	materialized := bytes soilMaterialize.
+
+	self assert: (materialized literalAt: 1) equals: 2.
+	self assert: materialized bytecodes asByteArray equals: #[ 81 32 96 94 ].
+	self assert: materialized outerCode isNil
+]
+
+{ #category : #'test-blocks' }
+SoilStandaloneSerializationTest >> testMaterializationBlockStoredWithoutPath [
+	"[ 1 + 2 ] compiledBlock, as all blocks were stored before the place of the block was
+	added: the header follows the type code"
+	| materialized |
+	materialized := #[ 0 50 5 2 4 5 2 81 32 96 94 ] soilMaterialize.
+
+	self assert: materialized class equals: CompiledBlock.
+	self assert: (materialized literalAt: 1) equals: 2.
+	self assert: materialized bytecodes asByteArray equals: #[ 81 32 96 94 ].
+	self assert: materialized outerCode isNil
+]
+
 { #category : #tests }
 SoilStandaloneSerializationTest >> testMaterializationUnknownTypeCode [
 
@@ -48,6 +91,133 @@ SoilStandaloneSerializationTest >> testMaterializationUnknownTypeCode [
 		should: [ bytes soilMaterialize ]
 		raise: Error
 		withExceptionDo: [ :error | self assert: error messageText equals: 'cannot find type code for 200' ]
+]
+
+{ #category : #'test-blocks' }
+SoilStandaloneSerializationTest >> testSerializationBlockOfChangedMethod [
+	"the method has another block now: we get the stored code, without outer code"
+	| class serialized materialized |
+	class := self installVariableOwnerWith: #(  ).
+	class compile: 'soilTest ^ [ 1 + 2 ]'.
+	serialized := (self compiledBlockIn: class >> #soilTest) soilSerialize.
+	class compile: 'soilTest ^ [ 1 + 3 ]'.
+
+	materialized := serialized soilMaterialize.
+
+	self assert: materialized outerCode isNil.
+	self assert: (materialized literalAt: 1) equals: 2
+]
+
+{ #category : #'test-blocks' }
+SoilStandaloneSerializationTest >> testSerializationBlockOfMethodThatIsGone [
+	| class serialized |
+	class := self installVariableOwnerWith: #(  ).
+	class compile: 'soilTest ^ [ 1 + 2 ]'.
+	serialized := (self compiledBlockIn: class >> #soilTest) soilSerialize.
+
+	class removeSelector: #soilTest.
+	self assert: serialized soilMaterialize outerCode isNil.
+	class removeFromSystem.
+	self assert: serialized soilMaterialize outerCode isNil
+]
+
+{ #category : #'test-blocks' }
+SoilStandaloneSerializationTest >> testSerializationBlockOfMethodWithoutTheBlock [
+	"the path leads to something that is not a block, or behind the last literal"
+	| class serialized |
+	class := self installVariableOwnerWith: #(  ).
+	class compile: 'soilTest ^ { #a -> #b . [ 1 + 2 ] }'.
+	serialized := (self compiledBlockIn: class >> #soilTest) soilSerialize.
+
+	class compile: 'soilTest ^ { #a . #b . #c . #d . #e . #f }'.
+	self assert: serialized soilMaterialize outerCode isNil.
+	class compile: 'soilTest'.
+	self assert: serialized soilMaterialize outerCode isNil
+]
+
+{ #category : #'test-blocks' }
+SoilStandaloneSerializationTest >> testSerializationBlockOfNotInstalledMethod [
+	"there is no place to find the block again, so it is stored without. A DoIt is like that"
+	| method block serialized |
+	method := self class compiler compile: 'soilTest ^ [ 1 + 2 ]'.
+	block := self compiledBlockIn: method.
+
+	serialized := block soilSerialize.
+
+	self assert: block soilPathInMethod isNil.
+	self assert: serialized soilMaterialize outerCode isNil
+]
+
+{ #category : #'test-blocks' }
+SoilStandaloneSerializationTest >> testSerializationBlockOuterCode [
+	<compilerOptions: #(+ optionCleanBlockClosure)>
+	| object materialized |
+	self skipWithoutPathOfLiteralIndexes.
+	object := [ 1 + 2 ].
+
+	materialized := object soilSerialize soilMaterialize.
+
+	self assert: materialized outerCode identicalTo: self class >> testSelector.
+	self assert: materialized compiledBlock identicalTo: object compiledBlock.
+	self assert: materialized value equals: 3
+]
+
+{ #category : #'test-blocks' }
+SoilStandaloneSerializationTest >> testSerializationBlockOuterCodeClassSide [
+	| class block |
+	self skipWithoutPathOfLiteralIndexes.
+	class := self installVariableOwnerWith: #(  ).
+	class class compile: 'soilTest ^ [ 1 + 2 ]'.
+	block := self compiledBlockIn: class class >> #soilTest.
+
+	self assert: block soilSerialize soilMaterialize identicalTo: block
+]
+
+{ #category : #'test-blocks' }
+SoilStandaloneSerializationTest >> testSerializationBlockOuterCodeNested [
+	"the inner block is found in the outer one. Its outer code is a block, not the method"
+	<compilerOptions: #(+ optionCleanBlockClosure)>
+	| object materialized |
+	self skipWithoutPathOfLiteralIndexes.
+	object := [ [ 1 + 2 ] ].
+
+	materialized := object soilSerialize soilMaterialize.
+	self assert: materialized compiledBlock identicalTo: object compiledBlock.
+
+	materialized := object value soilSerialize soilMaterialize.
+	self assert: materialized outerCode identicalTo: object compiledBlock.
+	self assert: materialized compiledBlock method identicalTo: self class >> testSelector
+]
+
+{ #category : #'test-blocks' }
+SoilStandaloneSerializationTest >> testSerializationBlockOuterCodeSharedReferences [
+	"what is stored after the block, and references to it, are not mixed up"
+	<compilerOptions: #(+ optionCleanBlockClosure)>
+	| block text materialized |
+	block := [ #( 1 'two' ) size ] compiledBlock.
+	text := 'after' copy.
+
+	materialized := { block. text. block. text } soilSerialize soilMaterialize.
+
+	self assert: materialized first identicalTo: materialized third.
+	self assert: materialized second equals: 'after'.
+	self assert: materialized second identicalTo: materialized fourth
+]
+
+{ #category : #'test-blocks' }
+SoilStandaloneSerializationTest >> testSerializationBlockOuterCodeStoredAgain [
+	"a block that was loaded is stored with its outer code, too"
+	<compilerOptions: #(+ optionCleanBlockClosure)>
+	| object materialized |
+	self skipWithoutPathOfLiteralIndexes.
+	object := [ 1 + 2 ].
+
+	materialized := object soilSerialize soilMaterialize.
+
+	self assert: materialized soilSerialize equals: object soilSerialize.
+	self
+		assert: materialized soilSerialize soilMaterialize outerCode
+		identicalTo: self class >> testSelector
 ]
 
 { #category : #'tests-layouts' }
@@ -271,8 +441,10 @@ SoilStandaloneSerializationTest >> testSerializationConstantBlockClosure [
 	self assert: materialized class name equals: #ConstantBlockClosure.
 	"and we can execute it!"
 	self assert: materialized value equals: 1.
-	"but otherCode is nil, we need to improve that somehow"
-	self assert: materialized outerCode isNil
+	"the outer code is restored, from Pharo 13 on"
+	self assert: materialized outerCode identicalTo: (SystemVersion current major < 13
+		ifTrue: [ nil ]
+		ifFalse: [ object outerCode ])
 ]
 
 { #category : #'tests-layouts' }
@@ -437,7 +609,7 @@ SoilStandaloneSerializationTest >> testSerializationSortedCollectionWithSortBloc
 
 	materialized := serialized soilMaterialize.
 	self assert: materialized class equals: object class.
-	"not yet equal as the blocks have wrong outerCode, but ok for execution"
+	"not equal, as clean blocks are compared by identity, but the code is the same"
 	self assert: materialized sortBlock compiledBlock bytecodes equals: object sortBlock compiledBlock bytecodes.	
 ]
 
