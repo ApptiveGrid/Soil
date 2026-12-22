@@ -692,9 +692,12 @@ SoilGraphExporterTest >> testAnImportLeavesASegmentItGaveNoIdsAlone [
 	committed a class new to the target, which raised the meta segment's index on disk past
 	the value the first instance holds in memory. An import through the first instance that
 	brings no new class hands out no id in the meta segment, and writing the unchanged index
-	back made #validateLastObjectIndex: refuse it with SoilInvalidSegmentIndex"
+	back made #validateLastObjectIndex: refuse it with SoilInvalidSegmentIndex.
+	Not on Windows: there the VM opens a file for writing so that others may only read it,
+	and the second instance cannot open the target's files"
 
 	| tx bytes exportTx other targetTx importer importedOid metaIndex |
+	OSPlatform current isWindows ifTrue: [ ^ self skip ].
 	tx := soil newTransaction.
 	tx root: (migrationClass new
 		instVarNamed: #one put: 1;
