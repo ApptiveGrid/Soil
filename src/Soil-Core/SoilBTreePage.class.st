@@ -74,7 +74,9 @@ SoilBTreePage >> isIndexPage [
 { #category : #private }
 SoilBTreePage >> moveLastItemTo: newPage [
 
-	newPage setItems: (OrderedCollection with: items removeLast).
+	newPage
+		setItems: (OrderedCollection with: items removeLast);
+		lastTransaction: lastTransaction.
 	needWrite := true.
 	^ newPage
 ]
@@ -106,7 +108,10 @@ SoilBTreePage >> split: newPage [
 	| middle |
 	
 	middle := (items size - 1 / 2) ceiling.
-	newPage setItems: (items copyFrom: middle + 1 to: items size).
+	"the items keep the version they had, see SoilRestoringIndexIterator>>#historicValueFor:"
+	newPage
+		setItems: (items copyFrom: middle + 1 to: items size);
+		lastTransaction: lastTransaction.
 	items removeLast: items size - middle.
 	needWrite := true.
 	^ newPage

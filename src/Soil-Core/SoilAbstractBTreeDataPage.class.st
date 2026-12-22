@@ -65,8 +65,8 @@ SoilAbstractBTreeDataPage >> insertItem: anItem for: iterator [
 	"We have to split"
 	appending := self isAppendOf: anItem.
 	newPage := index splitPage: self appending: appending.
-	"newPage is the one with the small values"
-	pageWithItem := ((self smallestKey <= anItem key)
+	"newPage is the one with the big values"
+	pageWithItem := ((newPage smallestKey <= anItem key)
 						ifTrue: [ newPage ]
 						ifFalse: [ self ]).
 	iterator currentPage: pageWithItem.
