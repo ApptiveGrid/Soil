@@ -9,6 +9,11 @@ Class {
 	#category : #'Soil-Core-Index-BTree'
 }
 
+{ #category : #visiting }
+SoilBTree >> acceptSoil: aSoilVisitor [ 
+	^ aSoilVisitor visitBTree: self
+]
+
 { #category : #'open/close' }
 SoilBTree >> close [ 
 	super close.
@@ -18,6 +23,13 @@ SoilBTree >> close [
 { #category : #deleting }
 SoilBTree >> destroy [
 	path ensureDelete 
+]
+
+{ #category : #initialization }
+SoilBTree >> initializeParametersFrom: aSoilBTree [ 
+	self 
+		keySize: aSoilBTree keySize;
+		valueSize: aSoilBTree valueSize
 ]
 
 { #category : #testing }

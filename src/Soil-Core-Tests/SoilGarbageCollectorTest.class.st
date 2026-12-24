@@ -193,6 +193,38 @@ SoilGarbageCollectorTest >> testCollectOfALongChainKeepsTheNewestVersion [
 ]
 
 { #category : #tests }
+SoilGarbageCollectorTest >> testGarbageCollectBTreeDictionary [
+	"the values are reachable only through the index, which has several levels of pages. What
+	a removed key pointed to is dropped. The index can be read and changed after the collect,
+	and after opening the database again"
+	| tx removedId keptId |
+	tx := soil newTransaction.
+	tx root: ((SoilIndexedDictionary newWithBackend: SoilBTree) keySize: 200; yourself).
+	1 to: 1000 do: [ :n | tx root at: n put: (SoilTestNestedObject new label: n) ].
+	tx commit.
+	tx := soil newTransaction.
+	removedId := tx objectIdOf: (tx root at: 500).
+	keptId := tx objectIdOf: (tx root at: 501).
+	tx root removeKey: 500.
+	tx commit.
+	soil checkpoint.
+	soil garbageCollect.
+	self assert: (soil objectRepository firstSegment basicAt: removedId index ifAbsent: [ #gone ]) equals: #gone.
+	self deny: (soil objectRepository firstSegment basicAt: keptId index ifAbsent: [ #gone ]) equals: #gone.
+	tx := soil newTransaction.
+	tx root at: 1001 put: (SoilTestNestedObject new label: 1001).
+	tx commit.
+	soil close.
+	soil open.
+	tx := soil newTransaction.
+	[ self assert: tx root size equals: 1000.
+	self assert: (tx root at: 500 ifAbsent: [ #absent ]) equals: #absent.
+	(1 to: 1001) do: [ :n | 
+		n = 500 ifFalse: [ self assert: (tx root at: n) label equals: n ] ] ]
+			ensure: [ tx abort ]
+]
+
+{ #category : #tests }
 SoilGarbageCollectorTest >> testGarbageCollectCurtailedClosesTheClones [
 	"deleting the clone directory is not enough: the files inside have to be closed
 	first. On POSIX an open file is removed anyway and only the handle leaks, so

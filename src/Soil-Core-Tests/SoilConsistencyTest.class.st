@@ -50,6 +50,16 @@ SoilConsistencyTest >> tearDown [
 ]
 
 { #category : #tests }
+SoilConsistencyTest >> testADatabaseWithABTreeIndexIsConsistent [
+	| tx |
+	tx := soil newTransaction.
+	tx root: ((SoilIndexedDictionary newWithBackend: SoilBTree) keySize: 200; yourself).
+	1 to: 1000 do: [ :n | tx root at: n put: (SoilTestNestedObject new label: n) ].
+	tx commit.
+	self assertConsistent
+]
+
+{ #category : #tests }
 SoilConsistencyTest >> testADatabaseWithAnIndexIsConsistent [
 	"an index page of the latest version is not bogus. The check still stopped at
 	version 2, and every index written since the pages got their back links was

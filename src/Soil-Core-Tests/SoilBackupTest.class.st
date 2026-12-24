@@ -541,6 +541,44 @@ SoilBackupTest >> testBackupTheBackup [
 ]
 
 { #category : #tests }
+SoilBackupTest >> testBackupWithBTreeIndex [
+	"several levels of pages, a removed key, and keys committed after the version of the backup"
+	| tx reader root |
+	tx := soil newTransaction.
+	tx root: ((SoilIndexedDictionary newWithBackend: SoilBTree) keySize: 200; yourself).
+	1 to: 1000 do: [ :n | tx root at: n put: (SoilTestNestedObject new label: n) ].
+	tx commit.
+	tx := soil newTransaction.
+	tx root removeKey: 500.
+	tx commit.
+	reader := soil newTransaction.
+	tx := soil newTransaction.
+	tx root at: 1001 put: (SoilTestNestedObject new label: 1001).
+	tx root removeKey: 1.
+	tx commit.
+	backupSoil := (Soil path: self backupPath)
+		destroy;
+		initializeFilesystem;
+		yourself.
+	SoilBackupVisitor new
+		target: backupSoil;
+		databaseVersion: reader readVersion;
+		backup: soil.
+	reader abort.
+	backupSoil open.
+	tx := backupSoil newTransaction.
+	root := tx root.
+	self assert: root index isBTree.
+	self assert: root index keySize equals: 200.
+	self assert: root size equals: 999.
+	self assert: (root at: 500 ifAbsent: [ #absent ]) equals: #absent.
+	self assert: (root at: 1001 ifAbsent: [ #absent ]) equals: #absent.
+	(1 to: 1000) do: [ :n | 
+		n = 500 ifFalse: [ self assert: (root at: n) label equals: n ] ].
+	tx abort
+]
+
+{ #category : #tests }
 SoilBackupTest >> testBackupWithIndex [ 
 	| tx backup tx2 dict object |
 	tx := soil newTransaction.

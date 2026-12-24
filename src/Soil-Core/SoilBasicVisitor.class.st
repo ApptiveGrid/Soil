@@ -48,6 +48,11 @@ SoilBasicVisitor >> visitAll: aCollection [
 ]
 
 { #category : #visiting }
+SoilBasicVisitor >> visitBTree: aBTree [ 
+	self visitIndex: aBTree
+]
+
+{ #category : #visiting }
 SoilBasicVisitor >> visitControl: aSoilControlFile [ 
 
 ]
