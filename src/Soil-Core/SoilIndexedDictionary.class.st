@@ -41,8 +41,7 @@ SoilIndexedDictionary class >> soilTransientInstVars [
 
 { #category : #visiting }
 SoilIndexedDictionary >> acceptSoil: aSoilVisitor [
-	"a graph export carries a dictionary on a SoilSkipList and refuses one on a BTree, as it does for the
-	deprecated subclasses SoilSkipListDictionary and SoilBTreeDictionary"
+	"as the deprecated subclasses SoilSkipListDictionary and SoilBTreeDictionary do"
 	^ self index isBTree
 		ifTrue: [ aSoilVisitor visitBTreeDictionary: self ]
 		ifFalse: [ aSoilVisitor visitSkipListDictionary: self ]

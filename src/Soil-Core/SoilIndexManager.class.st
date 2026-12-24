@@ -11,12 +11,17 @@ Class {
 
 { #category : #accessing }
 SoilIndexManager class >> indexClassFromFile: aFileReference [ 
-	| stream pageCode headerPage |
+	| stream pageCode |
 	stream := aFileReference binaryReadStream.
 	pageCode := stream next.
 	stream close.
-	headerPage :={ SoilSkipListHeaderPage . SoilBTreeHeaderPage } detect: [ :each | each pageCode == pageCode ].
-	^ headerPage indexClass
+	^ self indexClassWithPageCode: pageCode
+]
+
+{ #category : #accessing }
+SoilIndexManager class >> indexClassWithPageCode: anInteger [
+	"the header page of an index says which kind of index it is"
+	^ ({ SoilSkipListHeaderPage . SoilBTreeHeaderPage } detect: [ :each | each pageCode == anInteger ]) indexClass
 ]
 
 { #category : #visiting }
