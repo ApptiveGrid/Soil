@@ -250,6 +250,11 @@ SoilLockableStream >> size [
 	^ fileStream size
 ]
 
+{ #category : #accessing }
+SoilLockableStream >> sizeReadBuffer: anInteger [
+	fileStream sizeReadBuffer: anInteger
+]
+
 { #category : #public }
 SoilLockableStream >> sync [
 	fileStream wrappedStream fsync 

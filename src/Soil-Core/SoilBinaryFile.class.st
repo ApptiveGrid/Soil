@@ -64,7 +64,12 @@ SoilBinaryFile >> lockAppendingFor: lockContext [
 { #category : #'open/close' }
 SoilBinaryFile >> open [
 	self isOpen ifTrue: [ self error: 'File already open' ].
-	stream := self soil streamOnPath: self path
+	stream := self openStream
+]
+
+{ #category : #'open/close' }
+SoilBinaryFile >> openStream [
+	^ self soil streamOnPath: self path
 ]
 
 { #category : #accessing }
@@ -94,7 +99,7 @@ SoilBinaryFile >> soil [
 { #category : #accessing }
 SoilBinaryFile >> stream [
 	^ stream ifNil: [ 
-		stream := self soil streamOnPath: self path ]
+		stream := self openStream ]
 ]
 
 { #category : #accessing }
