@@ -26,8 +26,9 @@ Class {
 { #category : #adding }
 SoilIndex >> addDirtyPage: aPage [
 	"the last page wins: in one commit a free page can change and then be replaced by the
-	page that uses it again. They have the same offset, but only the new one is to be written"
-	dirtyPages at: aPage offset put: aPage
+	page that uses it again. They have the same offset, but only the new one is to be written.
+	Under the lock of the pages, because a transaction that reads a page can add it, too"
+	self store critical: [ dirtyPages at: aPage offset put: aPage ]
 ]
 
 { #category : #adding }
@@ -491,7 +492,7 @@ SoilIndex >> recyclePage: aPage [
 
 { #category : #removing }
 SoilIndex >> removeDirtyPage: aPage [ 
-	dirtyPages removeKey: aPage offset
+	self store critical: [ dirtyPages removeKey: aPage offset ]
 ]
 
 { #category : #removing }

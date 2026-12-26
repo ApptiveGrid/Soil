@@ -703,6 +703,35 @@ SoilIndexedDictionaryTest >> testAtIndexWithTransaction [
 
 ]
 
+{ #category : #tests }
+SoilIndexedDictionaryTest >> testCleaningDoesNotChangeThePagesInUse [
+	"the checkpoint drops removed keys and makes empty pages free pages. A page that was
+	handed out before stays as it was"
+	| reader tx index keys before bytes |
+	self fillDictWith: (1 to: 2000).
+	keys := self keysOfPageInTheMiddle.
+	"one page gets empty, some keys of the next page are removed as well"
+	keys := (keys first to: keys last + 10) asArray.
+	reader := soil newTransaction.
+	tx := soil newTransaction.
+	keys do: [ :key | tx root removeKey: key ].
+	tx commit.
+	index := soil newTransaction root index persistentIndex.
+	reader root do: [ :each | ].
+	"writing resets the write flag of a page, so a copy is written"
+	bytes := [ :page | ByteArray streamContents: [ :stream | page copy writeOn: stream ] ].
+	before := index pages values collect: [ :page | page -> (bytes value: page) ].
+	self assert: (index pages anySatisfy: [ :page | page needsCleanup ]).
+	soil transactionManager abortAll.
+	soil checkpoint.
+	self assert: (index pages anySatisfy: [ :page | page isFreePage ]).
+	self deny: (index pages anySatisfy: [ :page | page needsCleanup ]).
+	self deny: index hasDirtyPages.
+	before do: [ :each | self assert: (bytes value: each key) equals: each value ].
+	self reopen.
+	self assertDictHasExactly: ((1 to: 2000) asArray copyWithoutAll: keys)
+]
+
 { #category : #'tests - concurrent' }
 SoilIndexedDictionaryTest >> testConcurrentAddKey [
 	| tx1 tx2 tx3 tx4 |

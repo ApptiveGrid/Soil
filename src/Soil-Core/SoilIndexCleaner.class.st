@@ -19,34 +19,45 @@ SoilIndexCleaner >> canDiscardOldState: aPage [
 SoilIndexCleaner >> clean [ 
 	"clean all pages first because the cleaning could produce new pages
 	that need to be written"
-	index dirtyPages copy do: [ :page |
-		"if no transaction needs old state and the page needs cleaning"
-		(page needsCleanup and: [ self canDiscardOldState: page ]) ifTrue: [  
-			self cleanPage: page ] ].
-	"Now we have a final set if dirty pages"
-	index dirtyPages copy do: [ :page | 
-		page needsWrite ifTrue: [ 
-			index store writePage: page ].
-		"pages at this point could still need cleanup"
-		page isDirty ifFalse: [ 
-			index removeDirtyPage: page ] ].
+	self 
+		cleanPages;
+		writePages
 ]
 
 { #category : #cleaning }
-SoilIndexCleaner >> cleanPage: page [
+SoilIndexCleaner >> cleanPage: page in: copyOnWrite [
 	
 	page canBeRemoved 
 		ifTrue: [ 
-			"swap the removed page with its free page counterpart 
-			in the dirty list of the index"
-			index 
-				removeDirtyPage: page;
-				addDirtyPage: (index recyclePage: page) ]
+			"the free page has the offset of the removed page, so it takes 
+			its place in the dirty list"
+			copyOnWrite addDirtyPage: (copyOnWrite recyclePage: page) ]
 		ifFalse: [ 
 			"just clean the page"
-			index 
+			copyOnWrite 
 				cleanRemoved: page;
 				addDirtyPage: page ]
+]
+
+{ #category : #cleaning }
+SoilIndexCleaner >> cleanPages [
+	"clean copies of the pages and replace the pages of the index with them, as a commit
+	does. Transactions can still use the pages of the index. The copies keep the last
+	transaction, as cleaning changes nothing a transaction can see"
+	| pages copyOnWrite |
+	pages := self dirtyPages.
+	(pages anySatisfy: [ :page | self needsCleaning: page ]) ifFalse: [ ^ self ].
+	copyOnWrite := index asCopyOnWrite.
+	pages do: [ :each | | page |
+		page := copyOnWrite pageAt: each offset.
+		(self needsCleaning: page) ifTrue: [ 
+			self cleanPage: page in: copyOnWrite ] ].
+	copyOnWrite publishPages
+]
+
+{ #category : #accessing }
+SoilIndexCleaner >> dirtyPages [
+	^ index store critical: [ index dirtyPages values ]
 ]
 
 { #category : #accessing }
@@ -54,7 +65,23 @@ SoilIndexCleaner >> index: aSoilSkipList [
 	index := aSoilSkipList
 ]
 
+{ #category : #testing }
+SoilIndexCleaner >> needsCleaning: aPage [
+	"if no transaction needs old state and the page needs cleaning"
+	^ aPage needsCleanup and: [ self canDiscardOldState: aPage ]
+]
+
 { #category : #accessing }
 SoilIndexCleaner >> readVersion: anUndefinedObject [ 
 	readVersion := anUndefinedObject
+]
+
+{ #category : #writing }
+SoilIndexCleaner >> writePages [
+	self dirtyPages do: [ :page | 
+		page needsWrite ifTrue: [ 
+			index store writePage: page ].
+		"pages at this point could still need cleanup"
+		page isDirty ifFalse: [ 
+			index removeDirtyPage: page ] ]
 ]

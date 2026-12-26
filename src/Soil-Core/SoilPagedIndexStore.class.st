@@ -20,6 +20,12 @@ SoilPagedIndexStore >> allocatePage [
 	^ index allocatePage 
 ]
 
+{ #category : #accessing }
+SoilPagedIndexStore >> critical: aBlock [
+	"evaluate aBlock while no other process adds, removes or replaces pages"
+	^ pagesMutex critical: aBlock
+]
+
 { #category : #flushing }
 SoilPagedIndexStore >> flush [
 	^ self subclassResponsibility
