@@ -98,11 +98,15 @@ SoilPagedFileIndexStore >> open [
 SoilPagedFileIndexStore >> openStream [
 	"an index in a segment gets its stream where every file of the database gets it,
 	so a read-only database opens its index files non-writable. An index used stand
-	alone has no segment and opens its file read-write as before"
+	alone has no segment and opens its file read-write as before.
+	The file is read page by page and #position: discards what is in the read buffer, so
+	the buffer holds one page. A database can have hundreds of indexes, and each open one
+	keeps its buffer"
 	streamSemaphore critical: [  
 		stream := index segment
 			ifNil: [ SoilLockableStream path: index path ]
-			ifNotNil: [ :seg | seg soil streamOnPath: index path ] ]
+			ifNotNil: [ :seg | seg soil streamOnPath: index path ].
+		stream sizeReadBuffer: self filePageSize ]
 ]
 
 { #category : #accessing }
