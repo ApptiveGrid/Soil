@@ -276,15 +276,22 @@ SoilGraphCollectionExportTest >> testACollectionWithoutDerivedIndexesTravelsAsAD
 ]
 
 { #category : #tests }
-SoilGraphCollectionExportTest >> testADictionaryOnABTreeIsStillRefused [
+SoilGraphCollectionExportTest >> testADictionaryOnABTreeTravelsWithItsDerivedIndexes [
+	| tx copy dictionary |
+	dictionary := (SoilIndexedDictionary newWithBackend: SoilBTree)
+		keySize: self stringKeyDictionary index keySize;
+		yourself.
 	self
-		storeSourceCollection: (SoilIndexedCollection new
-			index: ((SoilIndexedDictionary newWithBackend: SoilBTree) keySize: 8; yourself) selector: #id;
-			yourself)
-		with: #().
-	self
-		should: [ self exportCollectionSkipping: false ]
-		raise: SoilUnsupportedError
+		storeSourceCollection: (self newSourceCollectionOf: SoilIndexedCollection on: dictionary)
+		with: self rows.
+	self importIntoTarget: (self exportCollectionSkipping: false).
+	tx := targetSoil newTransaction.
+	copy := tx root at: #copy.
+	self assert: copy index index isBTree.
+	self assert: (self idsOf: copy values) equals: #( 'p01' 'p02' 'p03' 'p04' 'p05' ).
+	self assert: (self idsOf: ((copy indexFor: #lastName) find: 'Doe')) equals: #( 'p01' 'p02' 'p05' ).
+	self assert: ((copy indexFor: #firstName) query count) equals: 5.
+	tx abort
 ]
 
 { #category : #tests }

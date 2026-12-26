@@ -383,19 +383,20 @@ SoilGraphImporter >> readIndexOfCluster: cluster withId: indexId [
 
 { #category : #importing }
 SoilGraphImporter >> readIndexOfCluster: cluster withId: indexId uniqueKeys: aBooleanOrNil [
-	"An index arrives as its three sizes and then its entries; a skipped one arrives with
-	the sizes and no entries, so the structure of a grid survives without its rows. The
+	"An index arrives as its kind, its three sizes and then its entries; a skipped one arrives
+	with no entries, so the structure of a grid survives without its rows. The
 	values are object ids and are remapped like every other reference. The stream does not
 	say whether the keys are unique: the object that owns the index does, and aBooleanOrNil
 	is what it said, nil to leave the header as a new index has it."
 
-	| keySize valueSize maxLevel index |
+	| indexClass keySize valueSize maxLevel index |
+	indexClass := SoilIndexManager indexClassWithPageCode: stream next.
 	keySize := (stream next: 2) asInteger.
 	valueSize := (stream next: 2) asInteger.
 	maxLevel := (stream next: 2) asInteger.
 	index := soil objectRepository firstSegment indexManager
 		         createIndexWithId: indexId
-		         class: SoilSkipList.
+		         class: indexClass.
 	index
 		keySize: keySize;
 		valueSize: valueSize;
