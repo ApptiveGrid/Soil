@@ -3,7 +3,8 @@ Class {
 	#superclass : #SoilClusterRecord,
 	#instVars : [
 		'externalObjects',
-		'previousVersionRecord'
+		'previousVersionRecord',
+		'referenceIndexes'
 	],
 	#category : #'Soil-Core-Model'
 }
@@ -15,8 +16,10 @@ SoilNewClusterVersion >> addIndexUpdate: anIndex [
 
 { #category : #adding }
 SoilNewClusterVersion >> addObject: anObject reference: anObjectId [
+	"anObjectId must not be in the references yet, see #referenceTo:for:"
 	externalObjects add: anObject.
-	self addReference: anObjectId
+	self basicAddReference: anObjectId.
+	referenceIndexes ifNotNil: [ referenceIndexes at: anObjectId put: references size ]
 ]
 
 { #category : #converting }
@@ -102,6 +105,17 @@ SoilNewClusterVersion >> indexOfExternalReference: anObject [
 	^ 0
 ]
 
+{ #category : #accessing }
+SoilNewClusterVersion >> indexOfReference: anObjectId [
+	"0 if there is none. A search in the references takes time linear in their number, and
+	is done for each of them. Therefore there is a dictionary when there are many"
+	references size < 32 ifTrue: [ ^ references indexOf: anObjectId ].
+	referenceIndexes ifNil: [
+		referenceIndexes := Dictionary new: references size * 2.
+		references withIndexDo: [ :each :index | referenceIndexes at: each put: index ] ].
+	^ referenceIndexes at: anObjectId ifAbsent: 0
+]
+
 { #category : #initialization }
 SoilNewClusterVersion >> initialize [
 	super initialize.
@@ -146,7 +160,7 @@ SoilNewClusterVersion >> referenceTo: anObjectId for: anObject [
 	| index |
 	index := externalObjects identityIndexOf: anObject.
 	index > 0 ifTrue: [ ^ index ].
-	index := references indexOf: anObjectId.
+	index := self indexOfReference: anObjectId.
 	index > 0 ifTrue: [ ^ index ].
 	self addObject: anObject reference: anObjectId.
 	^ references size
@@ -154,11 +168,15 @@ SoilNewClusterVersion >> referenceTo: anObjectId for: anObject [
 
 { #category : #serializing }
 SoilNewClusterVersion >> serializeObject [
-
-	^ bytes := transaction newSerializer
-		           stream: (WriteStream on: (ByteArray new: 100));
-		           externalObjectRegistry: self;
-		           serialize: object
+	"the hash of an object id changes when it gets its index later in the commit, so
+	referenceIndexes is only valid while I serialize"
+	referenceIndexes := nil.
+	bytes := transaction newSerializer
+		         stream: (WriteStream on: (ByteArray new: 100));
+		         externalObjectRegistry: self;
+		         serialize: object.
+	referenceIndexes := nil.
+	^ bytes
 ]
 
 { #category : #api }
