@@ -344,6 +344,31 @@ SoilStandaloneSerializationTest >> testSerializationCompiledMethodOfAClassThatIs
 	self assert: (materializedBlock valueWithReceiver: nil arguments: #()) value isNil
 ]
 
+{ #category : #'tests-layouts' }
+SoilStandaloneSerializationTest >> testSerializationCompiledMethodOnClassSide [
+	"the last literal of a class side method refers to the metaclass"
+	| object materialized |
+	object := (Point class >> #x:y:) copy.
+	materialized := object soilSerialize soilMaterialize.
+
+	self assert: materialized bytecodes equals: object bytecodes.
+	self assert: materialized methodClass identicalTo: Point class.
+	self assert: materialized equals: object.
+	self assert: (materialized valueWithReceiver: Point arguments: #(1 2)) equals: 1 @ 2
+]
+
+{ #category : #'tests-layouts' }
+SoilStandaloneSerializationTest >> testSerializationCompiledMethodOnClassSideWithClassVariable [
+	| object materialized |
+	object := (SoilObjectCodec class >> #characterEncoder) copy.
+	materialized := object soilSerialize soilMaterialize.
+
+	self assert: materialized methodClass identicalTo: SoilObjectCodec class.
+	self
+		assert: (materialized valueWithReceiver: SoilObjectCodec arguments: #())
+		identicalTo: SoilObjectCodec characterEncoder
+]
+
 { #category : #tests }
 SoilStandaloneSerializationTest >> testSerializationCompiledMethodWithBlockWithClassVariable [
 	"a class variable is looked up in the class it belongs to, as the block is stored

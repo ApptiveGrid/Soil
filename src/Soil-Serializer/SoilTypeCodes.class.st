@@ -29,6 +29,7 @@ Class {
 		'TypeCodeIdentityDictionary',
 		'TypeCodeInternalReference',
 		'TypeCodeMapping',
+		'TypeCodeMetaclass',
 		'TypeCodeNegativeFraction',
 		'TypeCodeNegativeInteger',
 		'TypeCodeObject',
@@ -88,6 +89,7 @@ SoilTypeCodes class >> initializeTypeCodeMapping [
 		at: TypeCodeTime 						put: Time;
 		at: TypeCodeDateAndTime 				put: DateAndTime;
 		at: TypeCodeClass 						put: Class;
+		at: TypeCodeMetaclass 					put: Metaclass;
 		at: TypeCodeCompiledBlock  			put: CompiledBlock;
 		at: TypeCodeCompiledMethod 			put: CompiledMethod;
 		at: TypeCodeSystemDictionary 		put: Smalltalk globals;
@@ -136,6 +138,7 @@ SoilTypeCodes class >> initializeTypeCodes [
 	TypeCodeProcessScheduler := 53.
 	TypeCodeUUID := 54.
 	TypeCodeSmalltalkImage := 55.
+	TypeCodeMetaclass := 56.
 
 	TypeCodeInternalReference := 65.
 	TypeCodeExternalReference := 66.

@@ -604,6 +604,45 @@ SoilPrimitiveSerializationTest >> testSerializationLargeIntegerTwice [
 ]
 
 { #category : #tests }
+SoilPrimitiveSerializationTest >> testSerializationMetaclass [
+	| object serialized materialized |
+	object := Point class.
+	serialized := SoilSerializer serializeToBytes: object.
+	self assert: serialized equals: #[56 5 80 111 105 110 116].
+	self assert: (serialized at: 1) equals: TypeCodeMetaclass.
+	materialized := SoilMaterializer materializeFromBytes: serialized.
+	self assert: materialized identicalTo: Point class
+]
+
+{ #category : #tests }
+SoilPrimitiveSerializationTest >> testSerializationMetaclassOfMissingClass [
+	"the same as for a class: the answer is nil"
+	| serialized |
+	serialized := #[56 5 81 111 105 110 116].
+	self deny: (Smalltalk globals includesKey: #Qoint).
+	self assert: (SoilMaterializer materializeFromBytes: serialized) isNil
+]
+
+{ #category : #tests }
+SoilPrimitiveSerializationTest >> testSerializationMetaclassOfTrait [
+	| materialized |
+	materialized := SoilMaterializer materializeFromBytes:
+		(SoilSerializer serializeToBytes: TSortable class).
+	self assert: materialized identicalTo: TSortable class
+]
+
+{ #category : #'tests-twice' }
+SoilPrimitiveSerializationTest >> testSerializationMetaclassTwice [
+	"a metaclass is not registered, the string checks that serializer and materializer agree"
+	| object string materialized |
+	string := 'a string'.
+	object := { Point class. Point class. string. string }.
+	materialized := SoilMaterializer materializeFromBytes: (SoilSerializer serializeToBytes: object).
+	self assert: materialized equals: object.
+	self assert: materialized third identicalTo: materialized fourth
+]
+
+{ #category : #tests }
 SoilPrimitiveSerializationTest >> testSerializationOrderedCollection [
 	| object serialized materialized |
 	object := #(1 2 3 5) asOrderedCollection.
