@@ -67,6 +67,15 @@ SoilSerializer >> nextPutClass: aClass [
 ]
 
 { #category : #writing }
+SoilSerializer >> nextPutClassBinding: aBinding [
+	"the last literal of a method. For a class it is a GlobalVariable, which is stored by name.
+	For a metaclass it has no name, just the metaclass as the value. It can be a LiteralVariable,
+	which does not store the value, so we always write an Association"
+	aBinding key ifNotNil: [ ^ aBinding soilSerialize: self ].
+	(nil -> aBinding value) soilSerialize: self
+]
+
+{ #category : #writing }
 SoilSerializer >> nextPutCompiledBlock: aCompiledBlock [
 	
 	| bytecodesPlusTrailerSize |
@@ -101,13 +110,12 @@ SoilSerializer >> nextPutCompiledMethod: aCompiledMethod [
 		nextPutInteger: aCompiledMethod header;
 		nextPutLengthEncodedInteger: bytecodesPlusTrailerSize.
 	"we store all literals"
-	"LiteralVariable (and subclasses) do not store the value, we will re-lookup by name (or create an Undeclared) on materialization.
-	The classBinding (last literal) is a GlobalVariable, too"
-	1 to: aCompiledMethod numLiterals do: [ :i | 
+	"LiteralVariable (and subclasses) do not store the value, we will re-lookup by name (or create an Undeclared) on materialization."
+	1 to: aCompiledMethod numLiterals - 1 do: [ :i | 
 		(aCompiledMethod literalAt: i) soilSerialize: self ].
+	self nextPutClassBinding: (aCompiledMethod literalAt: aCompiledMethod numLiterals).
 	"variable part, we do *not* store the sourcePointer for now"
 	self nextPutBytesFrom: aCompiledMethod bytecodes
-	
 ]
 
 { #category : #writing }
@@ -142,6 +150,14 @@ SoilSerializer >> nextPutInternalReference: anInteger [
 	self 
 		nextPutByte: TypeCodeInternalReference; 
 		nextPutLengthEncodedInteger: anInteger 
+]
+
+{ #category : #writing }
+SoilSerializer >> nextPutMetaclass: aMetaclass [
+	"stored with the name of its class, see #nextPutClass:"
+	self
+		nextPutByte: TypeCodeMetaclass;
+		basicNextPutString: aMetaclass instanceSide name asString
 ]
 
 { #category : #writing }

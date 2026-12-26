@@ -348,6 +348,12 @@ SoilMaterializer >> nextLargePositiveInteger [
 ]
 
 { #category : #reading }
+SoilMaterializer >> nextMetaclass [
+	"nil if the class does not exist, the same as #nextClass"
+	^ self nextClass ifNotNil: [ :class | class classSide ]
+]
+
+{ #category : #reading }
 SoilMaterializer >> nextNegativeFraction: aClass [
 
 	^ self registerObject: (super nextNegativeFraction: aClass)
@@ -440,10 +446,13 @@ SoilMaterializer >> relookupLiteralVariablesOfMethod: aCompiledMethod [
 	the method, which the last literal names, as the compiler would. A variable the
 	class does not know, or every variable when the class is gone, is looked up where
 	it lives, and is undeclared if that fails too (see LiteralVariable>>#soilRelookup)"
-	| class |
-	class := Smalltalk globals
-		at: (aCompiledMethod literalAt: aCompiledMethod numLiterals) name
-		ifAbsent: [ nil ].
+	| binding class |
+	binding := aCompiledMethod literalAt: aCompiledMethod numLiterals.
+	"the binding of a metaclass has no name, but the value is stored,
+	see SoilSerializer>>#nextPutClassBinding:"
+	class := binding key
+		ifNil: [ binding value ]
+		ifNotNil: [ Smalltalk globals at: binding name ifAbsent: [ nil ] ].
 	1 to: aCompiledMethod numLiterals do: [ :index | | literal |
 		literal := aCompiledMethod literalAt: index.
 		(literal isKindOf: LiteralVariable) ifTrue: [
