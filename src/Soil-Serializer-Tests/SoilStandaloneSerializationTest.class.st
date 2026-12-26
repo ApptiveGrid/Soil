@@ -93,6 +93,26 @@ SoilStandaloneSerializationTest >> testMaterializationUnknownTypeCode [
 		withExceptionDo: [ :error | self assert: error messageText equals: 'cannot find type code for 200' ]
 ]
 
+{ #category : #tests }
+SoilStandaloneSerializationTest >> testMaterializationWithReplacementTwice [
+	"the object table holds the original object, so a reference has to be replaced, too"
+	| object replacement materialized |
+	replacement := SoilBaseTestObject new.
+	object := SoilReplacmentTestObject new replaceOnMaterialization: replacement; yourself.
+	materialized := { object. object } soilSerialize soilMaterialize.
+	self assert: materialized first class equals: SoilBaseTestObject.
+	self assert: materialized first identicalTo: materialized second
+]
+
+{ #category : #tests }
+SoilStandaloneSerializationTest >> testMaterializedIsSentOncePerObject [
+	| object materialized |
+	object := SoilMaterializedCounterTestObject new.
+	materialized := { object. object. object } soilSerialize soilMaterialize.
+	self assert: materialized first identicalTo: materialized third.
+	self assert: materialized first count equals: 1
+]
+
 { #category : #'test-blocks' }
 SoilStandaloneSerializationTest >> testSerializationBlockOfChangedMethod [
 	"the method has another block now: we get the stored code, without outer code"
@@ -578,6 +598,20 @@ SoilStandaloneSerializationTest >> testSerializationSet [
 	"materialized rehash."
 	self deny: materialized anyOne identicalTo: set.
 	self assert: (materialized includes:  materialized anyOne)
+]
+
+{ #category : #tests }
+SoilStandaloneSerializationTest >> testSerializationSetCyclic [
+	"the element refers to the Set, which is not complete when that reference is read"
+	| set element materialized |
+	set := IdentitySet new.
+	element := Array new: 1.
+	element at: 1 put: set.
+	set add: element.
+	materialized := set soilSerialize soilMaterialize.
+	self assert: materialized size equals: 1.
+	self assert: materialized anyOne first identicalTo: materialized.
+	self assert: (materialized includes: materialized anyOne)
 ]
 
 { #category : #'tests-encoded-subclasses' }

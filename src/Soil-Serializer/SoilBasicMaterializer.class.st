@@ -133,7 +133,10 @@ SoilBasicMaterializer >> nextSoilObject [
 	handler := byte > 0 ifTrue: [ TypeCodeMapping at: byte ].
 	handler ifNil: [ Error signal: 'cannot find type code for ', byte asString ].
 	object := handler soilMaterialize: self.
-	self materializedObject: object.
+	"an internal reference answers an object that was read before, or that is still being
+	read: it is told when it is complete, not once more for every reference to it"
+	byte == TypeCodeInternalReference ifFalse: [ self materializedObject: object ].
+	"the references are to the original object, so each has to be replaced"
 	^ object soilMaterializationReplacement
 ]
 
