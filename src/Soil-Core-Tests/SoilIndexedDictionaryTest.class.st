@@ -152,6 +152,26 @@ SoilIndexedDictionaryTest >> testAKeyOverwrittenTwiceKeepsItsValueForAnOlderRead
 ]
 
 { #category : #tests }
+SoilIndexedDictionaryTest >> testAKeyThatSplitsItsPageIsNotSeenByAnOlderReader [
+	"the key stays on the page that was split, so that page has to get the transaction of
+	the commit and not the new one"
+	| tx reader index keys newKey pages |
+	self fillDictWith: ((1 to: 2000) collect: [ :n | n * 2 ]).
+	keys := self keysOfPageInTheMiddle.
+	newKey := keys first + 1.
+	reader := soil newTransaction.
+	index := reader root index persistentIndex.
+	pages := index headerPage lastPageOffset.
+	tx := soil newTransaction.
+	tx root at: newKey put: newKey.
+	tx commit.
+	self assert: index headerPage lastPageOffset > pages description: 'no page was split'.
+	self assert: (reader root at: newKey ifAbsent: [ #absent ]) equals: #absent.
+	self assert: (reader root at: keys first) equals: keys first.
+	reader abort
+]
+
+{ #category : #tests }
 SoilIndexedDictionaryTest >> testAReaderGoesBackFurtherThanTheJournalsKeptInMemory [
 	"a reader restores a key from the journals of every commit since it started. Only
 	the last of them are kept in memory, the others are read from the fragment files -
@@ -266,6 +286,31 @@ SoilIndexedDictionaryTest >> testAReplayDoesNotAddAValueTheIndexHoldsAgain [
 	self assert: values first equals: 'two'.
 	self assert: tx root size equals: 1.
 	tx abort
+]
+
+{ #category : #tests }
+SoilIndexedDictionaryTest >> testASplitKeepsOverwrittenAndRemovedKeysForAnOlderReader [
+	"the two keys are at the end of the page, so the split moves them to the new page"
+	| tx reader index keys overwritten removed pages |
+	self fillDictWith: ((1 to: 2000) collect: [ :n | n * 2 ]).
+	keys := self keysOfPageInTheMiddle.
+	overwritten := keys last.
+	removed := keys at: keys size - 1.
+	reader := soil newTransaction.
+	index := reader root index persistentIndex.
+	tx := soil newTransaction.
+	tx root 
+		at: overwritten put: #changed;
+		removeKey: removed.
+	tx commit.
+	pages := index headerPage lastPageOffset.
+	tx := soil newTransaction.
+	tx root at: keys first + 1 put: #new.
+	tx commit.
+	self assert: index headerPage lastPageOffset > pages description: 'no page was split'.
+	self assert: (reader root at: overwritten) equals: overwritten.
+	self assert: (reader root at: removed ifAbsent: [ #absent ]) equals: removed.
+	reader abort
 ]
 
 { #category : #tests }
