@@ -95,11 +95,20 @@ SoilBasicSerializer >> nextPutFloat: aFloat [
 
 { #category : #writing }
 SoilBasicSerializer >> nextPutFraction: aNumber [
-	"we know that numerator and denominator are SmallIntegers"
-	self
-		nextPutByte: TypeCodeFraction;
-		nextPutLengthEncodedInteger: aNumber numerator;
-		nextPutLengthEncodedInteger: aNumber denominator
+	"we know that numerator and denominator are integers and that the denominator is positive.
+	The length encoding has no sign, a negative numerator has its own type code"
+	| numerator |
+	numerator := aNumber numerator.
+	numerator < 0
+		ifTrue: [
+			self
+				nextPutByte: TypeCodeNegativeFraction;
+				nextPutLengthEncodedInteger: 0 - numerator ]
+		ifFalse: [
+			self
+				nextPutByte: TypeCodeFraction;
+				nextPutLengthEncodedInteger: numerator ].
+	self nextPutLengthEncodedInteger: aNumber denominator
 ]
 
 { #category : #writing }

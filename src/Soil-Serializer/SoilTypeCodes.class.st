@@ -29,6 +29,7 @@ Class {
 		'TypeCodeIdentityDictionary',
 		'TypeCodeInternalReference',
 		'TypeCodeMapping',
+		'TypeCodeNegativeFraction',
 		'TypeCodeNegativeInteger',
 		'TypeCodeObject',
 		'TypeCodeOrderedCollection',
@@ -70,6 +71,7 @@ SoilTypeCodes class >> initializeTypeCodeMapping [
 		at: TypeCodeNegativeInteger 	   put: [ :materializer | materializer nextLargeNegativeInteger ];
 		at: TypeCodeFloat 						put: Float;
 		at: TypeCodeFraction 					put: Fraction;
+		at: TypeCodeNegativeFraction 		put: [ :materializer | materializer nextNegativeFraction: Fraction ];
 		at: TypeCodeScaledDecimal 			put: ScaledDecimal;
 		at: TypeCodeCharacter 				put: Character;
 		at: TypeCodeArray 						put: Array;
@@ -111,6 +113,7 @@ SoilTypeCodes class >> initializeTypeCodes [
 	TypeCodeFraction := 8.
 	TypeCodeScaledDecimal := 9.
 	TypeCodeCharacter := 10.
+	TypeCodeNegativeFraction := 11.
 
 	TypeCodeArray := 17.
 	TypeCodeOrderedCollection := 18.
