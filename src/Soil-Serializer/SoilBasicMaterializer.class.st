@@ -114,6 +114,14 @@ SoilBasicMaterializer >> nextLengthEncodedInteger [
 ]
 
 { #category : #reading }
+SoilBasicMaterializer >> nextNegativeFraction: aClass [
+	"the numerator is stored without its sign, see SoilBasicSerializer>>#nextPutFraction:"
+	^ aClass
+		numerator: 0 - self nextLengthEncodedInteger
+		denominator: self nextLengthEncodedInteger
+]
+
+{ #category : #reading }
 SoilBasicMaterializer >> nextScaledDecimal: aClass [
 
 	^ aClass new

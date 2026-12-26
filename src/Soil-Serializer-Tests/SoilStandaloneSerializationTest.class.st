@@ -80,6 +80,27 @@ SoilStandaloneSerializationTest >> testMaterializationBlockStoredWithoutPath [
 ]
 
 { #category : #tests }
+SoilStandaloneSerializationTest >> testMaterializationLargeFractionStoredAsObject [
+	"fractions with large parts were stored like any other object before, they can still be read"
+	| fraction registry body bytes |
+	fraction := (2 ** 70) / 3.
+	registry := SoilStandaloneObjectRegistry new.
+	body := ByteArray streamContents: [ :stream | | serializer |
+		serializer := SoilSerializer new
+			stream: stream;
+			externalObjectRegistry: registry;
+			yourself.
+		serializer
+			registerObject: fraction
+			ifAbsent: [ Fraction classLayout soilBasicSerialize: fraction with: serializer ] ].
+	bytes := ByteArray streamContents: [ :stream |
+		registry writeOn: stream.
+		stream nextPutAll: body ].
+	self assert: body first equals: TypeCodeObject.
+	self assert: bytes soilMaterialize equals: fraction
+]
+
+{ #category : #tests }
 SoilStandaloneSerializationTest >> testMaterializationUnknownTypeCode [
 
 	| bytes |
