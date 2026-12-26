@@ -578,6 +578,31 @@ SoilIndexedDictionaryTest >> testAnIndexOnlyCommitAndContinueDoesNotRepeatItsKey
 ]
 
 { #category : #tests }
+SoilIndexedDictionaryTest >> testAnOlderTransactionSeesItsVersionAfterAPageSplit [
+	"a split gives half of the items of a page to a new page. The new page has to say which
+	transaction changed it last, as the old one does, and the page that got the new item is
+	the one that is marked. Otherwise a transaction that started before misses a key removed
+	after it started, or sees a key added after it started"
+	| keys older tx found |
+	self fillDictWith: (10 to: 10000 by: 10).
+	keys := self keysOfPageInTheMiddle.
+	older := soil newTransaction.
+	tx := soil newTransaction.
+	tx root removeKey: keys last.
+	tx commit.
+	"the page is full, so one more key splits it"
+	tx := soil newTransaction.
+	tx root at: keys first + 1 put: keys first + 1.
+	tx commit.
+	[ self assert: (older root at: keys last) yourself equals: keys last.
+	self assert: (older root at: keys first + 1 ifAbsent: [ #absent ]) equals: #absent.
+	found := OrderedCollection new.
+	older root do: [ :each | found add: each yourself ].
+	self assert: found asArray equals: (10 to: 10000 by: 10) asArray ]
+		ensure: [ older abort ]
+]
+
+{ #category : #tests }
 SoilIndexedDictionaryTest >> testAtIfAbsent [
 	| return tx |
 	tx := soil newTransaction.
