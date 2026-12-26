@@ -164,11 +164,14 @@ SoilPagedFileIndexStore >> removePageAt: anIndex [
 ]
 
 { #category : #accessing }
-SoilPagedFileIndexStore >> replace: oldPage with: newPage [ 
-	pagesMutex critical: [  
-		pages
-			at: oldPage offset 
-			put:newPage ]
+SoilPagedFileIndexStore >> replacePages: aCollection [
+	"put each page in place of the one with the same offset, if there is one, and mark it
+	to be written. The replaced pages stay as they are for those that still use them. All
+	in one go under the lock of the pages, a page fault can add a dirty page as well"
+	pagesMutex critical: [
+		aCollection do: [ :page |
+			pages at: page offset put: page.
+			index addDirtyPage: page ] ]
 ]
 
 { #category : #accessing }

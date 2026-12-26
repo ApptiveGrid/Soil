@@ -20,11 +20,9 @@ SoilAddKeyEntry >> address [
 ]
 
 { #category : #committing }
-SoilAddKeyEntry >> commitIn: soil recovery: aBoolean [
+SoilAddKeyEntry >> commitInIndex: anIndex recovery: aBoolean [
 
-	| index |
-	index := (soil objectRepository segmentAt: self segment) indexAt: id.
-	index newIterator
+	anIndex newIterator
 		at: self key add: value;
 		updateCurrentTransaction: transactionId
 ]

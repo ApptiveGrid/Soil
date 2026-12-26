@@ -7,10 +7,6 @@ Class {
 	#category : #'Soil-Core-Index-BTree'
 }
 
-{ #category : #adding }
-SoilCopyOnWriteBTree >> addDirtyPage: aPage [ 
-]
-
 { #category : #testing }
 SoilCopyOnWriteBTree >> isPresentOnDisk [
 	^ wrapped isPresentOnDisk
@@ -19,6 +15,13 @@ SoilCopyOnWriteBTree >> isPresentOnDisk [
 { #category : #accessing }
 SoilCopyOnWriteBTree >> persistentIndex [
 	^ wrapped persistentIndex 
+]
+
+{ #category : #committing }
+SoilCopyOnWriteBTree >> publishPages [
+	"put the pages I changed in place of the ones of the wrapped index. From then on
+	they are its pages, so I must not be used again"
+	wrapped store replacePages: dirtyPages values
 ]
 
 { #category : #converting }

@@ -7,11 +7,6 @@ Class {
 	#category : #'Soil-Core-Index-SkipList'
 }
 
-{ #category : #adding }
-SoilCopyOnWriteSkipList >> addDirtyPage: aPage [ 
-	
-]
-
 { #category : #testing }
 SoilCopyOnWriteSkipList >> isPresentOnDisk [
 	^ wrapped isPresentOnDisk
@@ -20,6 +15,13 @@ SoilCopyOnWriteSkipList >> isPresentOnDisk [
 { #category : #accessing }
 SoilCopyOnWriteSkipList >> persistentIndex [
 	^ wrapped persistentIndex 
+]
+
+{ #category : #committing }
+SoilCopyOnWriteSkipList >> publishPages [
+	"put the pages I changed in place of the ones of the wrapped index. From then on
+	they are its pages, so I must not be used again"
+	wrapped store replacePages: dirtyPages values
 ]
 
 { #category : #converting }
