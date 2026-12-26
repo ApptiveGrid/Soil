@@ -37,6 +37,22 @@ SoilIndexedDictionaryTest >> assertDictHasExactly: aCollection [
 		ensure: [ tx abort ]
 ]
 
+{ #category : #asserting }
+SoilIndexedDictionaryTest >> assertNoFreePageIsLost [
+	"every free page of the index is in the list of free pages. If it is not, it is never used again"
+	| tx index listed listPage free |
+	tx := soil newTransaction.
+	[ index := tx root index persistentIndex.
+	listed := OrderedCollection new.
+	listPage := index firstFreePage.
+	[ listPage isNil ] whileFalse: [
+		listed add: listPage offset; addAll: listPage pageIndexes.
+		listPage := listPage next = 0 ifFalse: [ index pageAt: listPage next ] ].
+	free := (1 to: index headerPage lastPageOffset) select: [ :each | (index pageAt: each) isFreePage ].
+	self assert: listed asSortedCollection asArray equals: free asArray ]
+		ensure: [ tx abort ]
+]
+
 { #category : #accessing }
 SoilIndexedDictionaryTest >> backend [
 
@@ -149,6 +165,26 @@ SoilIndexedDictionaryTest >> testAKeyOverwrittenTwiceKeepsItsValueForAnOlderRead
 	tx commit.
 	[ self assert: (reader root at: #foo) equals: #one ]
 		ensure: [ reader abort ]
+]
+
+{ #category : #tests }
+SoilIndexedDictionaryTest >> testAKeyThatSplitsItsPageIsNotSeenByAnOlderReader [
+	"the key stays on the page that was split, so that page has to get the transaction of
+	the commit and not the new one"
+	| tx reader index keys newKey pages |
+	self fillDictWith: ((1 to: 2000) collect: [ :n | n * 2 ]).
+	keys := self keysOfPageInTheMiddle.
+	newKey := keys first + 1.
+	reader := soil newTransaction.
+	index := reader root index persistentIndex.
+	pages := index headerPage lastPageOffset.
+	tx := soil newTransaction.
+	tx root at: newKey put: newKey.
+	tx commit.
+	self assert: index headerPage lastPageOffset > pages description: 'no page was split'.
+	self assert: (reader root at: newKey ifAbsent: [ #absent ]) equals: #absent.
+	self assert: (reader root at: keys first) equals: keys first.
+	reader abort
 ]
 
 { #category : #tests }
@@ -266,6 +302,31 @@ SoilIndexedDictionaryTest >> testAReplayDoesNotAddAValueTheIndexHoldsAgain [
 	self assert: values first equals: 'two'.
 	self assert: tx root size equals: 1.
 	tx abort
+]
+
+{ #category : #tests }
+SoilIndexedDictionaryTest >> testASplitKeepsOverwrittenAndRemovedKeysForAnOlderReader [
+	"the two keys are at the end of the page, so the split moves them to the new page"
+	| tx reader index keys overwritten removed pages |
+	self fillDictWith: ((1 to: 2000) collect: [ :n | n * 2 ]).
+	keys := self keysOfPageInTheMiddle.
+	overwritten := keys last.
+	removed := keys at: keys size - 1.
+	reader := soil newTransaction.
+	index := reader root index persistentIndex.
+	tx := soil newTransaction.
+	tx root 
+		at: overwritten put: #changed;
+		removeKey: removed.
+	tx commit.
+	pages := index headerPage lastPageOffset.
+	tx := soil newTransaction.
+	tx root at: keys first + 1 put: #new.
+	tx commit.
+	self assert: index headerPage lastPageOffset > pages description: 'no page was split'.
+	self assert: (reader root at: overwritten) equals: overwritten.
+	self assert: (reader root at: removed ifAbsent: [ #absent ]) equals: removed.
+	reader abort
 ]
 
 { #category : #tests }
@@ -820,9 +881,8 @@ SoilIndexedDictionaryTest >> testFreePageListReuseInOneCommitAfterReopen [
 	index := tx root index persistentIndex.
 	listed := index firstFreePage pageIndexes size.
 	self assert: listed > 2.
-	"the pages are taken twice: in the transaction and when it is committed. Both share the
-	list, so with a bit more than half of its pages the commit gets to its end"
-	newPages := listed // 2 + 1.
+	"one page more than are listed, so the commit uses the page of the list, too"
+	newPages := listed + 1.
 	lastKey := 1500 + (index headerPage itemCapacity * newPages).
 	1501 to: lastKey do: [ :n | tx root at: n put: n ].
 	tx commit.
@@ -931,6 +991,37 @@ SoilIndexedDictionaryTest >> testFreePages [
 	index := indexManager indexes anyOne.
 	self deny: index headerPage firstFreePageIndex identicalTo: 0.
 	self assert: index firstFreePage pageIndexes size equals: 1
+]
+
+{ #category : #tests }
+SoilIndexedDictionaryTest >> testFreePagesKeptWhenTransactionAborts [
+	"a transaction works on its own copy of the list of free pages"
+	| tx |
+	self fillDictWith: (1 to: 1500).
+	self removeKeysAndReopen: (200 to: 1350).
+	tx := soil newTransaction.
+	1501 to: 2000 do: [ :n | tx root at: n put: n ].
+	tx abort.
+	self assertNoFreePageIsLost.
+	"the same when it commits: only the commit takes pages from the list of the index"
+	tx := soil newTransaction.
+	1501 to: 2000 do: [ :n | tx root at: n put: n ].
+	tx commit.
+	self assertNoFreePageIsLost.
+	self reopen.
+	self assertNoFreePageIsLost.
+	self assertDictHasExactly: (1 to: 199) asArray , (1351 to: 2000) asArray
+]
+
+{ #category : #tests }
+SoilIndexedDictionaryTest >> testFreePagesOfSeveralCommitsAfterReopen [
+	"a later commit adds its free pages to the list that is there already"
+	self fillDictWith: (1 to: 2500).
+	self removeKeysAndReopen: (300 to: 1000).
+	self assertNoFreePageIsLost.
+	self removeKeysAndReopen: (1001 to: 1700).
+	self assertNoFreePageIsLost.
+	self assertDictHasExactly: (1 to: 299) asArray , (1701 to: 2500) asArray
 ]
 
 { #category : #tests }

@@ -65,8 +65,9 @@ SoilAbstractBTreeDataPage >> insertItem: anItem for: iterator [
 	"We have to split"
 	appending := self isAppendOf: anItem.
 	newPage := index splitPage: self appending: appending.
-	"newPage is the one with the big values"
-	pageWithItem := ((newPage smallestKey <= anItem key)
+	"the page that holds the item now is the one that gets the transaction of the commit.
+	Asked for the value as well, a duplicate key can be on both pages"
+	pageWithItem := ((newPage itemIndexForKey: anItem key value: anItem value) > 0
 						ifTrue: [ newPage ]
 						ifFalse: [ self ]).
 	iterator currentPage: pageWithItem.
