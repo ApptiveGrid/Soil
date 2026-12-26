@@ -12,9 +12,14 @@ FixedLayout >> soilBasicMaterialize: aBehaviorDescription with: materializer [
 
 { #category : #'*Soil-Serializer' }
 FixedLayout >> updateIvars: aBehaviorDescription with: materializer for: object [
+	| basicSize |
+	"if we read an object that was stored with a variable layout, there is a size written"
+	basicSize := aBehaviorDescription isVariableLayout
+		ifTrue: [ materializer nextLengthEncodedInteger ]
+		ifFalse: [ 0 ].
 
-	"if we read an object that was stored with a variable layout, ignore the stored size"
-	aBehaviorDescription isVariableLayout ifTrue: [ materializer nextLengthEncodedInteger ].
+	super updateIvars: aBehaviorDescription with: materializer for: object.
 
-	super updateIvars: aBehaviorDescription with: materializer for: object
+	"we have no place for the elements, but they follow the ivars: read but ignore"
+	basicSize timesRepeat: [ materializer nextSoilObject ]
 ]
