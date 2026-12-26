@@ -74,7 +74,9 @@ SoilBTreePage >> isIndexPage [
 { #category : #private }
 SoilBTreePage >> moveLastItemTo: newPage [
 
-	newPage setItems: (OrderedCollection with: items removeLast).
+	newPage 
+		setItems: (OrderedCollection with: items removeLast);
+		lastTransaction: lastTransaction.
 	needWrite := true.
 	^ newPage
 ]
@@ -103,10 +105,14 @@ SoilBTreePage >> removeItem: aKey for: aBTree [
 
 { #category : #private }
 SoilBTreePage >> split: newPage [
+	"newPage takes over the last transaction with the items. Without it a reader on an
+	older version takes the items as they are now, see #isOlderThan:"
 	| middle |
 	
 	middle := (items size - 1 / 2) ceiling.
-	newPage setItems: (items copyFrom: middle + 1 to: items size).
+	newPage 
+		setItems: (items copyFrom: middle + 1 to: items size);
+		lastTransaction: lastTransaction.
 	items removeLast: items size - middle.
 	needWrite := true.
 	^ newPage
