@@ -14,3 +14,8 @@ ZnBufferedReadStream >> nextLengthEncodedInteger [
 	(value < 128) ifTrue: [ ^ value ].
 	^ (self nextLengthEncodedInteger bitShift: 7) bitOr: (value bitAnd: 127)
 ]
+
+{ #category : #'*Soil-File' }
+ZnBufferedReadStream >> sizeReadBuffer: anInteger [
+	self sizeBuffer: anInteger
+]
