@@ -701,6 +701,29 @@ SoilSkipListTest >> testPageReadWithoutCachedHeader [
 ]
 
 { #category : #tests }
+SoilSkipListTest >> testReadBufferHoldsOnePage [
+	"every open index keeps its read buffer, so it is not bigger than what one read needs"
+	| bufferSize |
+	bufferSize := [ 
+		(((index store stream instVarNamed: #fileStream) 
+			instVarNamed: #readStream) 
+				instVarNamed: #buffer) size ].
+	self assert: bufferSize value equals: index store filePageSize.
+	1 to: 1000 do: [ :n | 
+		index at: n add: (n asByteArrayOfSize: 8) ].
+	index writePages.
+	index close.
+	index := SoilSkipList new 
+		path: 'sunit-skiplist';
+		open.
+	self assert: bufferSize value equals: index store filePageSize.
+	self assert: index pages size < 2.
+	1 to: 1000 do: [ :n | 
+		self assertSoilDuplicate: (index at: n) equals: (n asByteArrayOfSize: 8) ].
+	self assert: index pages size > 2
+]
+
+{ #category : #tests }
 SoilSkipListTest >> testRecyclePage [
 
 	| capacityFirst offset capacity iterator counter |
