@@ -813,6 +813,89 @@ SoilGraphExporterTest >> testAnOlderExportIsAConflictUnlessItIsAskedFor [
 ]
 
 { #category : #tests }
+SoilGraphExporterTest >> testExportCarriesABTreeDictionary [
+	"it arrives as a BTree and not as a skip list, with its key size and all entries but the
+	removed one. The index has several levels of pages, and can be changed after the import"
+	| tx bytes exportTx importer targetTx imported |
+	tx := soil newTransaction.
+	tx root: ((SoilIndexedDictionary newWithBackend: SoilBTree) keySize: 200; yourself).
+	1 to: 1000 do: [ :n | tx root at: n put: (SoilTestGraphRoot new nested: n; yourself) ].
+	tx commit.
+	tx := soil newTransaction.
+	tx root removeKey: 500.
+	tx commit.
+
+	exportTx := soil newTransaction.
+	bytes := ByteArray streamContents: [ :stream |
+		(SoilGraphExporter new
+			transaction: exportTx;
+			addObject: exportTx root;
+			yourself)
+				stream: stream;
+				export ].
+	exportTx abort.
+
+	targetSoil := Soil createOnPath: self targetPath.
+	targetTx := targetSoil newTransaction.
+	importer := SoilGraphImporter new
+		transaction: targetTx;
+		stream: bytes readStream;
+		yourself.
+	importer import.
+	targetTx root: importer importedObjects first.
+	targetTx commit.
+	targetSoil close.
+	targetSoil open.
+	targetTx := targetSoil newTransaction.
+	targetTx root at: 1001 put: (SoilTestGraphRoot new nested: 1001; yourself).
+	targetTx commit.
+
+	targetTx := targetSoil newTransaction.
+	imported := targetTx root.
+	self assert: imported index isBTree.
+	self assert: imported index keySize equals: 200.
+	self assert: imported size equals: 1000.
+	self assert: (imported at: 500 ifAbsent: [ #absent ]) equals: #absent.
+	(1 to: 1001) do: [ :n |
+		n = 500 ifFalse: [ self assert: (imported at: n) nested equals: n ] ].
+	targetTx abort
+]
+
+{ #category : #tests }
+SoilGraphExporterTest >> testExportCarriesABTreeDictionaryWithoutItsEntries [
+	"SoilBTreeDictionary is deprecated and travels like a SoilIndexedDictionary on a BTree"
+	| tx bytes exportTx importer targetTx imported |
+	tx := soil newTransaction.
+	tx root: (SoilBTreeDictionary new keySize: 10; yourself).
+	tx root at: 1 put: (SoilTestGraphRoot new nested: 'first'; yourself).
+	tx commit.
+
+	exportTx := soil newTransaction.
+	bytes := ByteArray streamContents: [ :stream |
+		(SoilGraphExporter new
+			transaction: exportTx;
+			addObject: exportTx root;
+			skipIndexes: { exportTx root };
+			yourself)
+				stream: stream;
+				export ].
+	exportTx abort.
+
+	targetSoil := Soil createOnPath: self targetPath.
+	targetTx := targetSoil newTransaction.
+	importer := SoilGraphImporter new
+		transaction: targetTx;
+		stream: bytes readStream;
+		yourself.
+	importer import.
+	imported := importer importedObjects first.
+	self assert: imported index isBTree.
+	self assert: imported index keySize equals: 10.
+	self assert: imported isEmpty.
+	targetTx commit
+]
+
+{ #category : #tests }
 SoilGraphExporterTest >> testExportCarriesTheEntriesOfAnIndex [
 	"Without #skipIndexes: the entries of an index go along, and their values are object
 	ids - a SoilSkipListDictionary holding objects is what a grid's rows are in
@@ -1039,31 +1122,6 @@ SoilGraphExporterTest >> testExportOfClusterNotTouchedSinceReorderMatchesLiveSha
 	self assert: (imported instVarNamed: #one) equals: 1.
 	self assert: (imported instVarNamed: #two) equals: 2.
 	self assert: (imported instVarNamed: #three) equals: 3
-]
-
-{ #category : #tests }
-SoilGraphExporterTest >> testExportRefusesAStructureItCannotCarry [
-	"The format writes an index as its three sizes and rebuilds a SoilSkipList from them,
-	so a BTree dictionary would arrive as something it was not. Nobody has one - this is
-	about what the first person to try is told."
-
-	| tx exportTx |
-	tx := soil newTransaction.
-	tx root: (SoilBTreeDictionary new keySize: 10; yourself).
-	tx commit.
-
-	exportTx := soil newTransaction.
-	self
-		should: [
-			ByteArray streamContents: [ :stream |
-				(SoilGraphExporter new
-					transaction: exportTx;
-					addObject: exportTx root;
-					yourself)
-						stream: stream;
-						export ] ]
-		raise: SoilUnsupportedError.
-	exportTx abort
 ]
 
 { #category : #tests }

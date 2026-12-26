@@ -408,6 +408,59 @@ SoilPrimitiveSerializationTest >> testSerializationFraction [
 	self assert: materialized equals: object
 ]
 
+{ #category : #tests }
+SoilPrimitiveSerializationTest >> testSerializationFractionBasic [
+	"the basic serializer supports all fractions of integers"
+	{ 1/2. -1/2. -1000/3. (2 ** 70) / (3 ** 50). (2 ** 70) negated / (3 ** 50). 1 / (2 ** 70) } do: [ :object |
+		| materialized |
+		materialized := SoilBasicMaterializer materializeFromBytes:
+			(SoilBasicSerializer serializeToBytes: object).
+		self assert: materialized equals: object ]
+]
+
+{ #category : #tests }
+SoilPrimitiveSerializationTest >> testSerializationFractionLarge [
+	"the size of numerator and denominator does not matter"
+	| object serialized materialized |
+	object := (2 ** 70) / (3 ** 50).
+	serialized := SoilSerializer serializeToBytes: object.
+	self assert: (serialized at: 1) equals: TypeCodeFraction.
+	materialized := SoilMaterializer materializeFromBytes: serialized.
+	self assert: materialized equals: object.
+
+	serialized := SoilSerializer serializeToBytes: object negated.
+	self assert: (serialized at: 1) equals: TypeCodeNegativeFraction.
+	materialized := SoilMaterializer materializeFromBytes: serialized.
+	self assert: materialized equals: object negated
+]
+
+{ #category : #tests }
+SoilPrimitiveSerializationTest >> testSerializationFractionNegative [
+	| object serialized materialized |
+	object := -1/2.
+	serialized := SoilSerializer serializeToBytes: object.
+	self assert: serialized equals: #[11 1 2].
+	self assert: (serialized at: 1) equals: TypeCodeNegativeFraction.
+
+	materialized := SoilMaterializer materializeFromBytes: serialized.
+	self assert: materialized equals: object
+]
+
+{ #category : #'tests-twice' }
+SoilPrimitiveSerializationTest >> testSerializationFractionNegativeTwice [
+	"the string after the fractions checks that serializer and materializer count the same
+	objects: the large numerator is not an object of its own"
+	| fraction string object materialized |
+	fraction := (2 ** 70) negated / 3.
+	string := 'a string'.
+	object := { fraction. fraction. string. string }.
+	materialized := SoilMaterializer materializeFromBytes: (SoilSerializer serializeToBytes: object).
+
+	self assert: materialized first identicalTo: materialized second.
+	self assert: materialized third identicalTo: materialized fourth.
+	self assert: materialized equals: object
+]
+
 { #category : #'tests-twice' }
 SoilPrimitiveSerializationTest >> testSerializationFractionTwice [
 	| fraction object serialized materialized |

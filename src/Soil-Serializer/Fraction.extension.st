@@ -2,12 +2,9 @@ Extension { #name : #Fraction }
 
 { #category : #'*Soil-Serializer' }
 Fraction >> soilBasicSerialize: serializer [
-	(numerator isInteger and: [ numerator isImmediateObject]) 
-		ifFalse: [ ^ super soilBasicSerialize: serializer ].
-	(denominator isInteger and: [ denominator isImmediateObject]) 
-		ifFalse: [ ^ super soilBasicSerialize: serializer ].
-	self class == Fraction 
-		ifFalse: [ ^ super soilBasicSerialize: serializer ].
+	"numerator and denominator are always integers, and the denominator is positive,
+	see #setNumerator:denominator:"
+	self class == Fraction ifFalse: [ ^ super soilBasicSerialize: serializer ].
 	serializer nextPutFraction: self
 ]
 

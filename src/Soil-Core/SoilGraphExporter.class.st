@@ -27,8 +27,10 @@ SoilGraphExporter class >> formatVersion [
 	can: an export is written and read within one operation, seconds apart, and nothing
 	keeps one. So the format may change without a new number - it did when replacements
 	started carrying names (Norbert, 2026-09-23). The day exports are stored, shipped or
-	queued, every change needs one."
-	^ 1
+	queued, every change needs one.
+
+	2: an index starts with the page code that says whether it is a skip list or a BTree"
+	^ 2
 ]
 
 { #category : #adding }
@@ -312,31 +314,19 @@ SoilGraphExporter >> updateCluster: aCluster [
 
 { #category : #visiting }
 SoilGraphExporter >> visitBTreeDictionary: aBTreeDictionary [
-	"An export carries a SoilSkipListDictionary and nothing else of its kind: the format
-	writes an index as keySize, valueSize and maxLevel, and #readIndexOfCluster:withId:
-	builds a SoilSkipList from that. A BTree would arrive as a SkipList, which works and is
-	not what was exported.
-
-	Nobody hits this - no BTree dictionary is used in Soil outside its own tests, nor in
-	ApptiveGrid. It is here so that whoever is first gets told what happened instead of a
-	doesNotUnderstand somewhere in the visiting."
-	^ SoilUnsupportedError signal:
-		  'a graph export cannot carry a ' , aBTreeDictionary class name
+	self writeIndexOf: aBTreeDictionary
 ]
 
 { #category : #visiting }
 SoilGraphExporter >> visitDerivedIndex: aDerivedIndex [
-	"a derived index of a SoilIndexedCollection: written like the index of a dictionary, as its three
-	sizes, but with no entries. Its definition, the selector, the layout and whether its values are unique,
+	"a derived index of a SoilIndexedCollection: written like the index of a dictionary, as its kind
+	and its three sizes, but with no entries. Its definition, the selector, the layout and whether its values are unique,
 	is in the object of the index and goes with it, and the importing side builds its entries from the
 	index of the collection, see SoilIndexedCollection>>#rebuildDerivedIndexes"
 	| index |
 	index := aDerivedIndex index wrapped.
-	stream
-		nextPutAll: (index keySize asByteArrayOfSize: 2);
-		nextPutAll: (index valueSize asByteArrayOfSize: 2);
-		nextPutAll: (index maxLevel asByteArrayOfSize: 2);
-		nextPutAll: (0 asByteArrayOfSize: 8)
+	self writeParametersOf: index.
+	stream nextPutAll: (0 asByteArrayOfSize: 8)
 ]
 
 { #category : #visiting }
@@ -389,28 +379,7 @@ SoilGraphExporter >> visitPersistentClusterVersion: aCluster [
 
 { #category : #visiting }
 SoilGraphExporter >> visitSkipListDictionary: aSkipListDictionary [ 
-	| index count keySize valueSize maxLevel |
-	index := aSkipListDictionary index wrapped.
-	keySize := index keySize.
-	valueSize := index valueSize.
-	maxLevel := index maxLevel.
-	stream 
-			nextPutAll: ( keySize asByteArrayOfSize: 2);
-			nextPutAll: ( valueSize asByteArrayOfSize: 2 );
-			nextPutAll: ( maxLevel asByteArrayOfSize: 2 ).
-	(indexesToSkip includes: aSkipListDictionary id)
-		ifTrue: [ 
-			stream nextPutAll: (0 asByteArrayOfSize: 8) ]
-		ifFalse: [ 
-			count := 0.
-			stream nextPutAll: (index values size asByteArrayOfSize: 8).
-			index newIterator associationsDo: [ :assoc | | objectId |
-				count := count + 1.
-				objectId := assoc value asSoilObjectId.
-				self processObjectId: objectId.
-				stream 
-					nextPutAll: (assoc key asByteArrayOfSize: keySize);
-					nextPutAll: (objectId asByteArrayOfSize: valueSize ) ] ]
+	self writeIndexOf: aSkipListDictionary
 ]
 
 { #category : #visiting }
@@ -434,10 +403,42 @@ SoilGraphExporter >> writeBehaviorDescriptions: aCollection [
 ]
 
 { #category : #writing }
+SoilGraphExporter >> writeIndexOf: aDictionary [
+	"the parameters of the index, the number of its entries and the entries. An index that is
+	skipped is written with no entries"
+	| index keySize valueSize |
+	index := aDictionary index wrapped.
+	self writeParametersOf: index.
+	(indexesToSkip includes: aDictionary id) ifTrue: [
+		stream nextPutAll: (0 asByteArrayOfSize: 8).
+		^ self ].
+	keySize := index keySize.
+	valueSize := index valueSize.
+	stream nextPutAll: (index values size asByteArrayOfSize: 8).
+	index newIterator associationsDo: [ :assoc | | objectId |
+		objectId := assoc value asSoilObjectId.
+		self processObjectId: objectId.
+		stream
+			nextPutAll: (assoc key asByteArrayOfSize: keySize);
+			nextPutAll: (objectId asByteArrayOfSize: valueSize) ]
+]
+
+{ #category : #writing }
 SoilGraphExporter >> writeName: aName [
 	| bytes |
 	bytes := aName asString asByteArray.
 	stream
 		nextPut: bytes size;
 		nextPutAll: bytes
+]
+
+{ #category : #writing }
+SoilGraphExporter >> writeParametersOf: anIndex [
+	"the page code of the header says which kind of index it is, as it does in an index file,
+	see SoilIndexManager class>>indexClassWithPageCode:. A BTree has no maxLevel"
+	stream
+		nextPut: anIndex headerPage class pageCode;
+		nextPutAll: (anIndex keySize asByteArrayOfSize: 2);
+		nextPutAll: (anIndex valueSize asByteArrayOfSize: 2);
+		nextPutAll: ((anIndex isBTree ifTrue: [ 0 ] ifFalse: [ anIndex maxLevel ]) asByteArrayOfSize: 2)
 ]

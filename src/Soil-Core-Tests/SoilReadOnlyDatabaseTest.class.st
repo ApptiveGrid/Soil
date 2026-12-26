@@ -333,6 +333,24 @@ SoilReadOnlyDatabaseTest >> testHealthyDatabaseOpensThroughFullOpen [
 ]
 
 { #category : #tests }
+SoilReadOnlyDatabaseTest >> testIndexFilesHaveASmallReadBuffer [
+	"a read-only database reads its index files through another stream class"
+
+	| txn segmentIndex |
+	self writeIndex.
+	soil close.
+	self openReadOnly.
+	txn := readOnly newReadOnlyTransaction.
+	self assert: ((txn root at: #rows) at: 1) equals: 'first'.
+	txn abort.
+	segmentIndex := (readOnly objectRepository segmentAt: 1) indexManager indexes anyOne.
+	{ readOnly behaviorRegistry index. segmentIndex } do: [ :each |
+		self 
+			assert: (each store stream instVarNamed: #buffer) size 
+			equals: each store filePageSize ]
+]
+
+{ #category : #tests }
 SoilReadOnlyDatabaseTest >> testIndexFilesOpenNonWritable [
 	"an index file gets its stream where every other file of the database gets it, the
 	behavior index when the database opens and a segment index when it is first read"

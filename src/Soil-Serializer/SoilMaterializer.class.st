@@ -348,6 +348,12 @@ SoilMaterializer >> nextLargePositiveInteger [
 ]
 
 { #category : #reading }
+SoilMaterializer >> nextNegativeFraction: aClass [
+
+	^ self registerObject: (super nextNegativeFraction: aClass)
+]
+
+{ #category : #reading }
 SoilMaterializer >> nextOrderedCollection: aClass [ 
 	| size collection |
 	size := self nextLengthEncodedInteger.
