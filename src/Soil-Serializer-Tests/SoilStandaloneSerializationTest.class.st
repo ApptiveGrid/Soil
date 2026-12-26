@@ -484,6 +484,25 @@ SoilStandaloneSerializationTest >> testSerializationDoubleByteLayout [
 ]
 
 { #category : #'tests-layouts' }
+SoilStandaloneSerializationTest >> testSerializationDoubleByteLayoutAllValues [
+	"the elements have 16 bits. The string checks that all elements are read, not more or less"
+	| object materialized |
+	object := DoubleByteArray newFrom: #(0 127 128 255 256 16383 16384 65535).
+	materialized := { object. 'after' } soilSerialize soilMaterialize.
+	self assert: materialized first class equals: DoubleByteArray.
+	self assert: materialized first equals: object.
+	self assert: materialized second equals: 'after'
+]
+
+{ #category : #'tests-layouts' }
+SoilStandaloneSerializationTest >> testSerializationDoubleByteLayoutSmallValues [
+	"values up to 127 are stored as one byte"
+	| serialized |
+	serialized := (DoubleByteArray newFrom: #(10 127)) soilSerialize.
+	self assert: (serialized last: 3) equals: #[2 10 127]
+]
+
+{ #category : #'tests-layouts' }
 SoilStandaloneSerializationTest >> testSerializationDoubleWordLayout [
 	| object serialized materialized |
 	"We use DoubleWordArray as an exampe of a class with a DoubleWordLayout but not specially encoded"
