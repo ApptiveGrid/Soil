@@ -6,7 +6,7 @@ The use of a SharedPool has some nice features
 - code that uses TypeCode is easier to read (as opposed to magic constants)
 - speed: reading the var does not need a message send
 
-In additon, the pool defines the TypeCodeMapping, a table of typecode to either a class or a block which is used by the Materializer. When Materializing, we call #soilMaterialize: on the value.
+In additon, the pool defines the TypeCodeMapping, a table of typecode to either a class or a block which is used by the Materializer. When Materializing, we call #soilMaterialize: on the value. Every materializer class has its own copy of the table, to which a subclass can add type codes, see SoilBasicMaterializer class>>#newTypeCodeMapping.
 "
 Class {
 	#name : #SoilTypeCodes,
@@ -52,9 +52,10 @@ Class {
 }
 
 { #category : #initialization }
-SoilTypeCodes class >> initialize [ 
+SoilTypeCodes class >> initialize [
 	self initializeTypeCodes.
-	self initializeTypeCodeMapping 
+	self initializeTypeCodeMapping.
+	SoilBasicMaterializer resetTypeCodeMapping
 ]
 
 { #category : #initialization }
