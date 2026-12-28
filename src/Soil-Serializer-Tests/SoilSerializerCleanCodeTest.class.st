@@ -269,9 +269,15 @@ SoilSerializerCleanCodeTest >> testNoUnsentMessages [
 SoilSerializerCleanCodeTest >> testNoUnusedClasses [
 	"Fail if there are Classes that are not used. They should either be tested or deleted.
 	(check how to override #isUsed for cases where classes are discovered reflectively)"
-	| found  knownviolations |
+	| found knownviolations behaviors |
+	"#isUsed scans the whole image for each class, so look in our own packages first"
+	behaviors := { self packageToCheck. self class package } flatCollect: [ :package |
+		package definedClasses flatCollect: [ :class | { class. class classSide } ] ].
 
-	found := self packageToCheck definedClasses reject: [ :class | class isUsed]. 
+	found := self packageToCheck definedClasses reject: [ :class |
+		class hasSubclasses or: [
+			(behaviors anySatisfy: [ :each | each hasMethodAccessingVariable: class binding ])
+				or: [ class isUsed ] ] ].
 	
 	knownviolations := #(SoilSkipListDictionary SoilBTreeDictionary).
 	found := found reject: [:class | knownviolations includes: class name  ].
