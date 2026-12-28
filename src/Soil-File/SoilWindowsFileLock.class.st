@@ -1,3 +1,22 @@
+"
+File locking for Windows, using LockFileEx() and UnlockFileEx() of kernel32. There are no instances, everything is on the class side. The API is the one of SoilUnixFileLock:
+
+- #lock:from:length: and #lock:from:length:exclusive: take a lock and answer whether that worked. They do not wait.
+- #unlock:from:length: gives it back
+- #canLock:from:length:exclusive: tests by locking and unlocking again, as Windows has no call to just test
+
+#lockOrError:from:length:exclusive: and #unlockOrError:from:length: signal an error that describes the reason instead of answering false.
+
+A length of 0 means the whole rest of the file and beyond. Windows does not know this convention, it is translated to the largest possible length.
+
+Differences to the fcntl locks of the other platforms:
+
+- They belong to the file handle, not to the process: two streams of the same image can conflict.
+- They are mandatory: Windows refuses to read or write a range that is exclusively locked using another handle.
+- An unlock has to name exactly the range that was locked.
+
+The offset of the range is passed in a SoilWinOverlappedStruct. #flushFileBuffers: is not about locking, it is what WinPlatform>>#syncFile: uses in place of fsync().
+"
 Class {
 	#name : #SoilWindowsFileLock,
 	#superclass : #Object,

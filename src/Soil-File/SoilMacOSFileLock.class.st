@@ -1,3 +1,8 @@
+"
+File locking for macOS, using fcntl(). An instance is the C struct flock that describes the range to lock, the class side has the API to lock and unlock.
+
+It works like SoilUnixFileLock, see there for the API and for how fcntl locks behave. It is a class of its own because on macOS the constants (F_SETLK, F_WRLCK...) have other values and the fields of the struct are in another order. The test without locking is named #canLock:from:to:exclusive: here, but its to: argument is a length, too.
+"
 Class {
 	#name : #SoilMacOSFileLock,
 	#superclass : #FFIStructure,

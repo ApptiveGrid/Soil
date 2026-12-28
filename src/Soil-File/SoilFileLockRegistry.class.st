@@ -1,3 +1,17 @@
+"
+Knows all the locks (SoilRangeLock) that this image holds on one file.
+
+It is needed because the file locks of the operating system are not enough: on macOS and Linux they belong to the process, so two transactions in the same image would never conflict. The registry finds these conflicts, and #addLock: signals SoilAlreadyLocked.
+
+There is one registry for each file, shared by all streams on it. Get it with #forPath: on the class side, which canonicalizes the path. The registries are held weakly: one goes away when no stream and no lock references it anymore.
+
+To be fast with many locks, a lock is not compared with all others (see issue #632):
+
+- buckets maps the index of a block of the file (#bucketSize bytes) to the locks that touch this block. A lock is only checked against those in its own buckets.
+- wideLocks has the few locks that span too many buckets (see #isWideFrom:to:). These are checked against every lock.
+
+All access to the locks is protected by a semaphore. The methods that start with basic expect that the caller already holds it.
+"
 Class {
 	#name : #SoilFileLockRegistry,
 	#superclass : #Object,

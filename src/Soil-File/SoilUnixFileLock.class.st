@@ -1,3 +1,22 @@
+"
+File locking for Linux, using fcntl(). An instance is the C struct flock that describes the range to lock, the API to use is on the class side:
+
+- #lock:from:length: and #lock:from:length:exclusive: take a lock and answer whether that worked. They do not wait (F_SETLK).
+- #unlock:from:length: gives it back
+- #canLock:from:length:exclusive: tests without locking
+
+A length of 0 means up to the end of the file and beyond, however much it grows.
+
+Things to know about fcntl locks:
+
+- They belong to the process. Two locks of the same image never conflict, that is why there is SoilFileLockRegistry.
+- They are advisory: only those who ask for the lock are kept out, reading and writing is still possible.
+- Closing any stream on the file drops all the locks the process has on that file, even if they were taken using another stream.
+
+The class for the current platform is answered by OSPlatform>>#flockClass. SoilMacOSFileLock is the same for macOS, where the constants and the layout of the struct are different.
+
+After changing #fieldsDesc, execute #rebuildFieldAccessors.
+"
 Class {
 	#name : #SoilUnixFileLock,
 	#superclass : #FFIStructure,
