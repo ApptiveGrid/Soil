@@ -1,3 +1,12 @@
+"
+The OVERLAPPED struct of the Windows API. SoilWindowsFileLock uses it to tell LockFileEx() and UnlockFileEx() where the range starts.
+
+- offset and offsetHigh are the lower and the upper 32 bits of the start position
+- hEvent is an event handle for asynchronous calls. We do not use it, it is set to null.
+- internal and internalHigh are used by Windows
+
+After changing #fieldsDesc, execute #rebuildFieldAccessors.
+"
 Class {
 	#name : #SoilWinOverlappedStruct,
 	#superclass : #FFIStructure,

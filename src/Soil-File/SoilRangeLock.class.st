@@ -1,3 +1,17 @@
+"
+A lock on a range of bytes of a file, held by a context. The range is inclusive: from and to are both part of it, counted from 0.
+
+The context is the object the lock is taken for, for example a transaction. Two locks conflict if their ranges overlap and their contexts are not the same object, so one context can lock overlapping ranges.
+
+The same lock can be taken in two places:
+
+- in memory, #lockInMemory: adds it to a SoilFileLockRegistry. This protects against others in this image.
+- in the file, #lockOn: asks the operating system. This protects against other processes.
+
+SoilLockableStream>>#registerLock: does both, as configured. The lock remembers where it was taken (registry and stream), and #release gives it back there. #withdraw is for a lock that was taken in memory but refused by the file.
+
+A lock on the whole file (see #wholeFileContext: on the class side) covers appending, too. In the file it is a lock of length 0, which means up to the end and beyond. In memory it is just the range 0 to 0 and only conflicts with locks that include the first byte.
+"
 Class {
 	#name : #SoilRangeLock,
 	#superclass : #Object,
