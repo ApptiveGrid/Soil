@@ -472,11 +472,16 @@ SoilIndex >> recomputeSize [
 	entries that are really there. Answers the new size.
 
 	Slow: it walks the whole index. Meant for repairing a database, not for the hot path -
-	#size answers the stored counter and stays cheap."
-	| counted |
+	#size answers the stored counter and stays cheap.
+
+	The size is set on a copy of the header page that replaces it, as transactions can
+	still use the page. No commit may run at the same time, see #critical: of Soil"
+	| counted copyOnWrite |
 	counted := self newIterator sizeViaIteration.
-	self headerPage size: counted.
-	self addDirtyPage: self headerPage.
+	copyOnWrite := self asCopyOnWrite.
+	copyOnWrite headerPage size: counted.
+	copyOnWrite addDirtyPage: copyOnWrite headerPage.
+	copyOnWrite publishPages.
 	^ counted
 ]
 

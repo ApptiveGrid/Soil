@@ -1596,6 +1596,25 @@ SoilIndexedDictionaryTest >> testRecomputeSizeAfterTheCounterDrifted [
 ]
 
 { #category : #tests }
+SoilIndexedDictionaryTest >> testRecomputeSizeDoesNotChangeTheHeaderPageInUse [
+	"a header page that was handed out before stays as it was"
+	| index headerPage |
+	self fillDictWith: (1 to: 50).
+	index := soil newTransaction root index persistentIndex.
+	index headerPage size: 7.
+	headerPage := index headerPage.
+	index recomputeSize.
+	self assert: headerPage size equals: 7.
+	self deny: index headerPage identicalTo: headerPage.
+	self assert: index headerPage size equals: 50.
+	self assert: index headerPage lastTransaction equals: headerPage lastTransaction.
+	soil transactionManager abortAll.
+	soil checkpoint.
+	self reopen.
+	self assert: soil newTransaction root size equals: 50
+]
+
+{ #category : #tests }
 SoilIndexedDictionaryTest >> testRecoverAddedKeys [
 	| tx tx2 blockedTx |
 	"We test that added keys are not shown in a prior transaction"

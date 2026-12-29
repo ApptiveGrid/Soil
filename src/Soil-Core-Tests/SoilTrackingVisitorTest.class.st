@@ -760,6 +760,25 @@ SoilTrackingVisitorTest >> testARepairRecomputesADriftedIndexSize [
 ]
 
 { #category : #tests }
+SoilTrackingVisitorTest >> testARepairWaitsForACommitThatIsRunning [
+	"a commit changes the pages of an index as well, so a repair of an index must not run
+	at the same time"
+	| index repair done |
+	index := self commitIndexOfManyPages.
+	{ SoilRecomputeIndexSize. SoilRebuildSkipListLinks } do: [ :actionClass |
+		repair := SoilRepairVisitor on: soil.
+		done := Semaphore new.
+		soil critical: [
+			"the higher priority lets it run until it has to wait"
+			[ [ repair repair: { actionClass segment: 1 indexId: index id } ] 
+				ensure: [ done signal ] ] forkAt: Processor activePriority + 1.
+			self assert: repair repaired isEmpty.
+			self assert: repair failed isEmpty ].
+		done wait.
+		self assert: repair repaired size equals: 1 ]
+]
+
+{ #category : #tests }
 SoilTrackingVisitorTest >> testAReportIsPlainValues [
 	"what the metabase stores or sends: a dictionary of numbers, strings and symbols"
 	| report dictionary |
@@ -1096,6 +1115,39 @@ SoilTrackingVisitorTest >> testRaisingTheSegmentIndexStaysBeyondTheHighestRecord
 		yourself.
 	self assert: repair failed isEmpty.
 	self assert: segment lastObjectIndex equals: last + 6
+]
+
+{ #category : #tests }
+SoilTrackingVisitorTest >> testRebuildingTheLinksDoesNotChangeThePagesInUse [
+	"the pages with the wrong links are replaced. The ones that were handed out before
+	stay as they were, and the values are the same as before"
+	| index second pages bytes before values repair tracker |
+	index := self commitIndexOfManyPages.
+	"an id in memory, its bytes when read from the file"
+	values := index newIterator values asArray collect: [ :each | each asByteArray ].
+	second := index store pageAt: (index headerPage rightAt: 1).
+	second leftAt: 1 put: 99.
+	index headerPage leftAt: 1 put: 1.
+	"writing resets the write flag of a page, so a copy is written"
+	bytes := [ :page | ByteArray streamContents: [ :stream | page copy writeOn: stream ] ].
+	pages := index pages values.
+	before := pages collect: [ :page | bytes value: page ].
+	repair := (SoilRepairVisitor on: soil)
+		repair: { SoilRebuildSkipListLinks segment: 1 indexId: index id };
+		yourself.
+	self assert: repair failed isEmpty.
+	self assert: (pages collect: [ :page | bytes value: page ]) equals: before.
+	self assert: ((index store pageAt: second offset) leftAt: 1) equals: index headerPage offset.
+	soil close; open.
+	tracker := SoilDatabaseConsistencyTracker new.
+	SoilTrackingVisitor new
+		addTracker: tracker;
+		track: soil.
+	self assert: tracker findings isEmpty.
+	index := (soil objectRepository segmentAt: 1) indexAt: index id.
+	self 
+		assert: (index newIterator values asArray collect: [ :each | each asByteArray ]) 
+		equals: values
 ]
 
 { #category : #tests }
