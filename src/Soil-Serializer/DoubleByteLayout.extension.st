@@ -6,8 +6,8 @@ DoubleByteLayout >> soilBasicMaterialize: aBehaviorDescription with: materialize
 	object := aBehaviorDescription basicNew: (basicSize := materializer nextLengthEncodedInteger).
 	materializer registerObject: object.
 
-	materializer stream readInto: object startingAt: 1 count: basicSize.
-	^ object  
+	1 to: basicSize do: [:i | object basicAt: i put: materializer nextLengthEncodedInteger].
+	^ object
 ]
 
 { #category : #'*Soil-Serializer' }
@@ -20,5 +20,5 @@ DoubleByteLayout >> soilBasicSerialize: anObject with: serializer [
 		nextPutLengthEncodedInteger: basicSize.
 		
 	1 to: basicSize do: [:i |
-		serializer nextPutByte: (anObject at: i)]
+		serializer nextPutLengthEncodedInteger: (anObject basicAt: i)]
 ]

@@ -1,3 +1,27 @@
+"
+A binary read/write stream on a file that can lock ranges of it. Soil uses it for the files of a database that is open for writing.
+
+Reading, writing and positioning are forwarded to the wrapped, buffered fileStream.
+
+```
+stream := SoilLockableStream path: 'myfile'.
+lock := stream lockFrom: 0 length: 8 for: transaction.
+""... read and write ...""
+lock release.
+stream close
+```
+
+A range is locked for a context, see SoilRangeLock. If the range is already locked by another context, SoilAlreadyLocked is signalled. There are two kinds of locks, by default both are taken:
+
+- imageLocked: in memory in the SoilFileLockRegistry of the file, against others in this image
+- fileLocked: in the file by the operating system, against other processes
+
+The default can be changed for all streams on the class side (#defaultImageLocked:, #defaultFileLocked:), and for one stream with #lockOnlyInImage or #lockInImageAndInFile.
+
+To give back a lock, send #release to it. #unlock: and #unlockFrom:to:for: only unlock the file, they do not remove the lock from the registry. Closing the stream releases all its locks, and a stream that is garbage collected closes itself.
+
+#flush writes the buffer to the file, #sync asks the operating system to write the file to disk.
+"
 Class {
 	#name : #SoilLockableStream,
 	#superclass : #Object,
