@@ -2,7 +2,7 @@
 
 ## Loading
 
-Load it in 64bit Pharo 11/12 with Metacello:
+Load it in 64bit Pharo 11/12/13/14/15 with Metacello:
 
 ```smalltalk
 Metacello new 
@@ -10,7 +10,7 @@ Metacello new
 	baseline: 'Soil';
 	load.
 ```
-Note: Soil runs on Linux, macOS and, since version 6, on Windows. Windows support is still new and not yet official, as some tests fail there. Contact us if you want to help!
+Note: Soil runs on Linux, macOS and, since version 6, on Windows.
 
 ## Storing and retrieving of an object
 
