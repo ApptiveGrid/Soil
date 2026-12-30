@@ -101,6 +101,34 @@ SoilStandaloneSerializationTest >> testMaterializationLargeFractionStoredAsObjec
 ]
 
 { #category : #tests }
+SoilStandaloneSerializationTest >> testMaterializationSeveralGraphsInOneStream [
+	"each graph has its own registry, and reading one stops where the next one starts"
+	| graphs stream |
+	graphs := { 1 @ 2. 'a string'. (1 to: 3) }.
+	stream := (ByteArray streamContents: [ :out |
+		           graphs do: [ :each | each soilSerializeOn: out ] ]) readStream.
+
+	graphs do: [ :each | | registry |
+		registry := SoilStandaloneObjectRegistry readFrom: stream.
+		self
+			assert: (SoilMaterializer new
+					 externalObjectRegistry: registry;
+					 stream: stream;
+					 materialize)
+			equals: each ].
+	self assert: stream atEnd
+]
+
+{ #category : #tests }
+SoilStandaloneSerializationTest >> testMaterializationStoredBytes [
+	"data that was stored by an earlier version has to stay readable: do not change the bytes"
+
+	self assert: #[ 0 2 ] soilMaterialize equals: nil.
+	self assert: #[ 0 5 5 ] soilMaterialize equals: 5.
+	self assert: #[ 1 5 80 111 105 110 116 1 1 5 1 5 2 ] soilMaterialize equals: 1 @ 2
+]
+
+{ #category : #tests }
 SoilStandaloneSerializationTest >> testMaterializationUnknownTypeCode [
 
 	| bytes |
@@ -112,6 +140,22 @@ SoilStandaloneSerializationTest >> testMaterializationUnknownTypeCode [
 		should: [ bytes soilMaterialize ]
 		raise: Error
 		withExceptionDo: [ :error | self assert: error messageText equals: 'cannot find type code for 200' ]
+]
+
+{ #category : #tests }
+SoilStandaloneSerializationTest >> testRegistryOfManyClasses [
+	"more than 127 classes: the number of classes and the larger indexes need two bytes"
+	| classes registry stream materialized |
+	classes := Smalltalk globals allClasses first: 200.
+	registry := SoilStandaloneObjectRegistry new.
+	classes doWithIndex: [ :each :index |
+		self assert: (registry indexOfBehaviorDescription: each) equals: index ].
+	stream := (ByteArray streamContents: [ :out | registry writeOn: out ]) readStream.
+
+	materialized := SoilStandaloneObjectRegistry readFrom: stream.
+	self assert: stream atEnd.
+	classes doWithIndex: [ :each :index |
+		self assert: (materialized behaviorDescriptionAt: index) objectClass identicalTo: each ]
 ]
 
 { #category : #'test-blocks' }
@@ -468,6 +512,74 @@ SoilStandaloneSerializationTest >> testSerializationConstantBlockClosure [
 		ifFalse: [ object outerCode ])
 ]
 
+{ #category : #'tests-cycles' }
+SoilStandaloneSerializationTest >> testSerializationCycleArray [
+	| object materialized |
+	object := Array new: 1.
+	object at: 1 put: object.
+
+	materialized := object soilSerialize soilMaterialize.
+	self assert: materialized first identicalTo: materialized
+]
+
+{ #category : #'tests-cycles' }
+SoilStandaloneSerializationTest >> testSerializationCycleAssociation [
+	| object materialized |
+	object := #key -> nil.
+	object value: object.
+
+	materialized := object soilSerialize soilMaterialize.
+	self assert: materialized key equals: #key.
+	self assert: materialized value identicalTo: materialized
+]
+
+{ #category : #'tests-cycles' }
+SoilStandaloneSerializationTest >> testSerializationCycleDictionary [
+	"the dictionary is a value of itself"
+	| object materialized |
+	object := Dictionary new.
+	object at: #self put: object.
+
+	materialized := object soilSerialize soilMaterialize.
+	self assert: (materialized at: #self) identicalTo: materialized
+]
+
+{ #category : #'tests-cycles' }
+SoilStandaloneSerializationTest >> testSerializationCycleIdentityDictionaryKey [
+	"the dictionary is a key of itself: it has to be found with the new identity hash"
+	| object materialized |
+	object := IdentityDictionary new.
+	object at: object put: 1.
+
+	materialized := object soilSerialize soilMaterialize.
+	self assert: (materialized at: materialized) equals: 1
+]
+
+{ #category : #'tests-cycles' }
+SoilStandaloneSerializationTest >> testSerializationCycleObjects [
+	"two objects with a fixed layout that reference each other"
+	| first second materialized |
+	first := ValueLink value: 1.
+	second := ValueLink value: 2.
+	first nextLink: second.
+	second nextLink: first.
+
+	materialized := first soilSerialize soilMaterialize.
+	self assert: materialized value equals: 1.
+	self assert: materialized nextLink value equals: 2.
+	self assert: materialized nextLink nextLink identicalTo: materialized
+]
+
+{ #category : #'tests-cycles' }
+SoilStandaloneSerializationTest >> testSerializationCycleOrderedCollection [
+	| object materialized |
+	object := OrderedCollection new.
+	object add: object.
+
+	materialized := object soilSerialize soilMaterialize.
+	self assert: materialized first identicalTo: materialized
+]
+
 { #category : #'tests-layouts' }
 SoilStandaloneSerializationTest >> testSerializationDoubleByteLayout [
 	| object serialized materialized |
@@ -517,6 +629,15 @@ SoilStandaloneSerializationTest >> testSerializationDoubleWordLayout [
 	self assert: materialized class classLayout class equals: DoubleWordLayout.
 ]
 
+{ #category : #tests }
+SoilStandaloneSerializationTest >> testSerializationEmptyCollections [
+
+	{ Array new. OrderedCollection new. Set new. Dictionary new. IdentityDictionary new. String new. ByteArray new } do: [ :each | | materialized |
+		materialized := each soilSerialize soilMaterialize.
+		self assert: materialized class equals: each class.
+		self assert: materialized equals: each ]
+]
+
 { #category : #'tests-layouts' }
 SoilStandaloneSerializationTest >> testSerializationFixedLayout [
 	| object serialized materialized |
@@ -530,6 +651,29 @@ SoilStandaloneSerializationTest >> testSerializationFixedLayout [
 	self assert: materialized equals: object.
 	self assert: materialized class equals: Point.
 	self assert: materialized class classLayout class equals: FixedLayout.
+]
+
+{ #category : #tests }
+SoilStandaloneSerializationTest >> testSerializationFloatSpecialValues [
+
+	{ Float infinity. Float infinity negated. Float fmax. Float fmin } do: [ :each |
+		self assert: each soilSerialize soilMaterialize equals: each ].
+	self assert: Float nan soilSerialize soilMaterialize isNaN.
+	"0.0 = -0.0 is true"
+	self assert: -0.0 soilSerialize soilMaterialize printString equals: '-0.0'
+]
+
+{ #category : #tests }
+SoilStandaloneSerializationTest >> testSerializationIntegerLimits [
+	"around the values where the encoding needs another byte, and where SmallInteger ends"
+	| integers |
+	integers := #( 0 7 8 14 16 31 32 62 64 ) flatCollect: [ :each | | power |
+		            power := 2 raisedTo: each.
+		            { power - 1. power. power + 1. power negated - 1. power negated. power negated + 1 } ].
+	integers := integers , { SmallInteger maxVal. SmallInteger minVal. 2 raisedTo: 200. (2 raisedTo: 200) negated }.
+
+	integers do: [ :each | self assert: each soilSerialize soilMaterialize equals: each ].
+	self assert: integers soilSerialize soilMaterialize equals: integers
 ]
 
 { #category : #tests }
@@ -603,6 +747,30 @@ SoilStandaloneSerializationTest >> testSerializationObjectWithTransient [
 	self assert: materialized three equals: 3
 ]
 
+{ #category : #tests }
+SoilStandaloneSerializationTest >> testSerializationOrderedDictionary [
+	"the order of the keys is kept"
+	| object materialized |
+	object := OrderedDictionary new.
+	#( 5 1 4 2 3 ) do: [ :each | object at: each put: each * 10 ].
+
+	materialized := object soilSerialize soilMaterialize.
+	self assert: materialized class equals: OrderedDictionary.
+	self assert: materialized keys asArray equals: #( 5 1 4 2 3 ).
+	self assert: (materialized at: 4) equals: 40
+]
+
+{ #category : #tests }
+SoilStandaloneSerializationTest >> testSerializationReadStream [
+	"a stream continues where it was"
+	| object materialized |
+	object := 'hello' readStream.
+	object next: 2.
+
+	materialized := object soilSerialize soilMaterialize.
+	self assert: materialized upToEnd equals: 'llo'
+]
+
 { #category : #'tests-hashed' }
 SoilStandaloneSerializationTest >> testSerializationSet [
 	"Set uses the hash to find elements, this might be identity, which changes"
@@ -618,6 +786,14 @@ SoilStandaloneSerializationTest >> testSerializationSet [
 	"materialized rehash."
 	self deny: materialized anyOne identicalTo: set.
 	self assert: (materialized includes:  materialized anyOne)
+]
+
+{ #category : #tests }
+SoilStandaloneSerializationTest >> testSerializationSetWithNil [
+	| materialized |
+	materialized := (Set with: nil) soilSerialize soilMaterialize.
+	self assert: materialized size equals: 1.
+	self assert: (materialized includes: nil)
 ]
 
 { #category : #'tests-encoded-subclasses' }
@@ -651,6 +827,15 @@ SoilStandaloneSerializationTest >> testSerializationSortedCollectionWithSortBloc
 	self assert: materialized class equals: object class.
 	"not equal, as clean blocks are compared by identity, but the code is the same"
 	self assert: materialized sortBlock compiledBlock bytecodes equals: object sortBlock compiledBlock bytecodes.	
+]
+
+{ #category : #tests }
+SoilStandaloneSerializationTest >> testSerializationStringAllByteCharacters [
+	| string |
+	string := String withAll: ((0 to: 255) asArray collect: [ :each | Character value: each ]).
+
+	self assert: string soilSerialize soilMaterialize equals: string.
+	self assert: string asSymbol soilSerialize soilMaterialize identicalTo: string asSymbol
 ]
 
 { #category : #'tests-encoded-subclasses' }
