@@ -210,6 +210,21 @@ SoilSerializationTest >> testSerializationObjectEqualTwice [
 	self deny: materialized first identicalTo: materialized second
 ]
 
+{ #category : #tests }
+SoilSerializationTest >> testSerializationObjectReferencingItsOwnClass [
+	"the second instance is read while the first one is not complete, and refers back to it"
+	| first second materialized |
+	first := SoilTestClass1 new.
+	second := SoilTestClass1 new.
+	first one: second.
+	second one: first.
+	materialized := self materializeFromBytes: (self serializeToBytes: first).
+
+	self assert: materialized one class equals: SoilTestClass1.
+	self deny: materialized one identicalTo: materialized.
+	self assert: materialized one one identicalTo: materialized
+]
+
 { #category : #'tests-twice' }
 SoilSerializationTest >> testSerializationObjectTwice [
 	| object array serialized materialized |
@@ -243,6 +258,29 @@ SoilSerializationTest >> testSerializationObjectWithTransient [
 	self assert: materialized one equals: 1.
 	self assert: materialized two isNil.
 	self assert: materialized three equals: 3
+]
+
+{ #category : #tests }
+SoilSerializationTest >> testSerializationObjectsOfSeveralClasses [
+	"more than one instance of each class: the materializer reads the later instances of a class
+	with what it found out for the first one"
+	| objects materialized |
+	objects := (1 to: 3) flatCollect: [ :i |
+		{ (SoilTestClass1 new one: i).
+		(SoilTestClassWithTransient new one: i; two: i; three: i * 10).
+		(i @ (i + 1)).
+		(Set with: i) } ].
+	materialized := self materializeFromBytes: (self serializeToBytes: objects asArray).
+
+	self assert: (materialized collect: [ :each | each class ]) equals: (objects collect: [ :each | each class ]) asArray.
+	1 to: 3 do: [ :i | | offset |
+		offset := i - 1 * 4.
+		self assert: (materialized at: offset + 1) one equals: i.
+		self assert: (materialized at: offset + 2) one equals: i.
+		self assert: (materialized at: offset + 2) two isNil.
+		self assert: (materialized at: offset + 2) three equals: i * 10.
+		self assert: (materialized at: offset + 3) equals: i @ (i + 1).
+		self assert: (materialized at: offset + 4) equals: (Set with: i) ]
 ]
 
 { #category : #'tests-hashed' }

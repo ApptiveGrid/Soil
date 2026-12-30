@@ -5,6 +5,8 @@ Identity. I add every non-immediate object to objects as I create it (#registerO
 
 The registry. An object of a user class starts with the index of a behavior description in my externalObjectRegistry (index 0 means a class). When the description is not the current one for its class, I note that the graph contains migrated objects (#clusterCanBeMigrated).
 
+What I find out about a class with a fixed layout that did not change and has no transient instance variables, I find out for its first instance only: fixedClasses has the class at the index of its behavior description, and #newObject reads the later instances without asking for the description again. The indexes belong to the registry, so setting another registry forgets them.
+
 I am used in two ways:
 
 Standalone, without a database. ByteArray>>#soilMaterialize reads the class names written by #soilSerialize into a SoilStandaloneObjectRegistry and then the graph. There are no external references to resolve, and I have no transaction and no soil.
@@ -21,10 +23,21 @@ Class {
 		'transaction',
 		'externalObjectRegistry',
 		'soil',
-		'includesMigratedObjects'
+		'includesMigratedObjects',
+		'fixedClasses'
 	],
 	#category : #'Soil-Serializer-Serializer/Materializer'
 }
+
+{ #category : #private }
+SoilMaterializer >> behaviorDescriptionAt: anIndex [
+	| behaviorDescription |
+	anIndex = 0 ifTrue: [ ^ SoilBehaviorDescription meta ].
+	behaviorDescription := externalObjectRegistry behaviorDescriptionAt: anIndex.
+	^ externalObjectRegistry
+		behaviorDescriptionWithObjectId: behaviorDescription objectId
+		andVersion: behaviorDescription version
+]
 
 { #category : #public }
 SoilMaterializer >> behaviorDescriptionIsNotCurrent: aSoilBehaviorDescription [ 
@@ -44,7 +57,9 @@ SoilMaterializer >> clusterCanBeMigrated [
 { #category : #accessing }
 SoilMaterializer >> externalObjectRegistry: anObject [
 
-	externalObjectRegistry := anObject
+	externalObjectRegistry := anObject.
+	"the indexes of the classes are those of the registry"
+	fixedClasses := Array new: 8
 ]
 
 { #category : #accessing }
@@ -59,10 +74,32 @@ SoilMaterializer >> initialize [
 	includesMigratedObjects := false
 ]
 
+{ #category : #private }
+SoilMaterializer >> isReadAsStored: aBehaviorDescription [
+	"whether all instance variables of an instance were stored, in the order the class has
+	them now, and nothing else.
+	Compare the layouts before asking #isCurrent: once that is known, a description does not
+	check anymore whether the layouts are compatible, see SoilBehaviorDescription>>#basicNew"
+	| class |
+	aBehaviorDescription isFixedLayout ifFalse: [ ^ false ].
+	class := aBehaviorDescription objectClass.
+	^ class classLayout class == FixedLayout and: [
+		  aBehaviorDescription isCurrent and: [ class hasSoilTransientInstVars not ] ]
+]
+
 { #category : #'instance creation' }
 SoilMaterializer >> newObject [
-
-	^ self nextBehaviorDescription newObjectWith: self
+	"Most objects have a fixed layout and a class that did not change. What there is to find
+	out about such a class is found out once, for its first instance: fixedClasses has the
+	class at the index of its behavior description"
+	| index description |
+	index := self nextLengthEncodedInteger.
+	(index between: 1 and: fixedClasses size) ifTrue: [
+		(fixedClasses at: index) ifNotNil: [ :class | ^ self nextInstanceOf: class ] ].
+	description := self behaviorDescriptionAt: index.
+	(self isReadAsStored: description) ifFalse: [ ^ description newObjectWith: self ].
+	self registerFixedClass: description objectClass at: index.
+	^ self nextInstanceOf: description objectClass
 ]
 
 { #category : #reading }
@@ -82,18 +119,6 @@ SoilMaterializer >> nextAssociation: aClass [
 	^association
 		key: self nextSoilObject
 		value: self nextSoilObject
-]
-
-{ #category : #reading }
-SoilMaterializer >> nextBehaviorDescription [
-	| behaviorIndex behaviorDescription |
-	behaviorIndex := self nextLengthEncodedInteger.
-	(behaviorIndex == 0) ifTrue: [ ^ SoilBehaviorDescription meta ].
-	behaviorDescription := externalObjectRegistry 
-				behaviorDescriptionAt: behaviorIndex.
-	^ externalObjectRegistry 
-		behaviorDescriptionWithObjectId: behaviorDescription objectId 
-		andVersion: behaviorDescription version
 ]
 
 { #category : #reading }
@@ -324,6 +349,17 @@ SoilMaterializer >> nextFraction: aClass [
 ]
 
 { #category : #reading }
+SoilMaterializer >> nextInstanceOf: aClass [
+	"see #isReadAsStored: for the classes this can read"
+	| object |
+	object := aClass basicNew.
+	self registerObject: object.
+	1 to: aClass instSize do: [ :index |
+		object instVarAt: index put: self nextSoilObject ].
+	^ object
+]
+
+{ #category : #reading }
 SoilMaterializer >> nextInternalReference [
 	| index |
 	index := self nextLengthEncodedInteger.
@@ -405,6 +441,13 @@ SoilMaterializer >> nextUUID: aClass [
 SoilMaterializer >> nextWideString [
 
 	^ self registerObject: super nextWideString 
+]
+
+{ #category : #private }
+SoilMaterializer >> registerFixedClass: aClass at: anIndex [
+	anIndex > fixedClasses size ifTrue: [
+		fixedClasses := fixedClasses grownBy: (anIndex max: fixedClasses size) ].
+	fixedClasses at: anIndex put: aClass
 ]
 
 { #category : #registry }
