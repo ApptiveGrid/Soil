@@ -24,19 +24,18 @@ SoilRemoveKeyEntry >> address [
 ]
 
 { #category : #committing }
-SoilRemoveKeyEntry >> commitIn: soil recovery: aBoolean [
-	| iterator index |
-	index := ((soil objectRepository segmentAt: self segment) indexAt: id).
-	iterator := index newIterator.
+SoilRemoveKeyEntry >> commitInIndex: anIndex recovery: aBoolean [
+	| iterator |
+	iterator := anIndex newIterator.
 	"on recovery we ignore a missing key because it can be removed already and the replay
 	would fail always. But we still want to fail in a regular commit"
 	aBoolean 
 		ifTrue: [ 
-			index hasUniqueKeys 
+			anIndex hasUniqueKeys 
 				ifTrue: [ iterator removeKey: self key ifAbsent: [ "ignore missing key" ] ]
 				ifFalse: [ iterator removeKey: self key value: oldValue ifAbsent: [ "ignore missing key" ] ] ]
 		ifFalse: [ 
-			index hasUniqueKeys 
+			anIndex hasUniqueKeys 
 				ifTrue: [ iterator removeKey: self key ]
 				ifFalse: [ iterator removeKey: self key value: oldValue ]
 			 ].

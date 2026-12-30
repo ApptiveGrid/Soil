@@ -130,6 +130,58 @@ SoilIndexedDictionaryTest >> tearDown [
 ]
 
 { #category : #tests }
+SoilIndexedDictionaryTest >> testACommitDoesNotChangeThePagesInUse [
+	"a commit replaces the pages it changes. One that was handed out before stays as it was"
+	| reader tx index keys before |
+	self fillDictWith: ((1 to: 2000) collect: [ :n | n * 2 ]).
+	keys := self keysOfPageInTheMiddle.
+	"keeps the checkpoint from cleaning up"
+	reader := soil newTransaction.
+	index := reader root index persistentIndex.
+	reader root do: [ :each | ].
+	before := index pages values collect: [ :page | { page. page items copy. page lastTransaction. page next } ].
+	tx := soil newTransaction.
+	tx root
+		at: keys last put: #changed;
+		removeKey: (keys at: keys size - 1);
+		at: keys first + 1 put: #new.
+	tx commit.
+	before do: [ :each | | page |
+		page := each first.
+		self assert: page items asArray equals: each second asArray.
+		self assert: page lastTransaction equals: each third.
+		self assert: page next equals: each fourth ].
+	self assert: (before anySatisfy: [ :each | (index pageAt: each first offset) ~~ each first ]).
+	reader abort
+]
+
+{ #category : #tests }
+SoilIndexedDictionaryTest >> testAFailingKeyEntryLeavesTheIndexUnchanged [
+	| tx index journal items |
+	self fillDictWith: (1 to: 10).
+	tx := soil newTransaction.
+	index := tx root index persistentIndex.
+	items := index firstPage items copy.
+	journal := SoilTransactionJournal new.
+	journal
+		addEntry: (SoilAddKeyEntry new
+			segment: 1;
+			id: index id;
+			key: (index indexKey: 11);
+			value: (SoilObjectId segment: 1 index: 1));
+		addEntry: (SoilRemoveKeyEntry new
+			segment: 1;
+			id: index id;
+			key: (index indexKey: 12);
+			oldValue: (SoilObjectId segment: 1 index: 1)).
+	self should: [ journal commitIn: soil ] raise: KeyNotFound.
+	self assert: index firstPage items asArray equals: items asArray.
+	self assert: index size equals: 10.
+	self deny: index hasDirtyPages.
+	tx abort
+]
+
+{ #category : #tests }
 SoilIndexedDictionaryTest >> testAKeyAddedAfterAReaderStartedIsNotIteratedByIt [
 	"a key added after a reader started did not exist for it. Iterating, the reader got
 	it as a key without a value, and #first answered nil"
@@ -327,6 +379,21 @@ SoilIndexedDictionaryTest >> testASplitKeepsOverwrittenAndRemovedKeysForAnOlderR
 	self assert: (reader root at: overwritten) equals: overwritten.
 	self assert: (reader root at: removed ifAbsent: [ #absent ]) equals: removed.
 	reader abort
+]
+
+{ #category : #tests }
+SoilIndexedDictionaryTest >> testATransactionKnowsThePagesOfAnIndexItChanged [
+	| tx index |
+	self fillDictWith: (1 to: 1000).
+	tx := soil newTransaction.
+	index := tx root index.
+	tx root at: 500.
+	self deny: index hasDirtyPages.
+	tx root at: 500 put: #changed.
+	self assert: index dirtyPages size equals: 1.
+	self assert: (index dirtyPages values first items anySatisfy: [ :each | each key = (index indexKey: 500) ]).
+	self deny: index persistentIndex hasDirtyPages.
+	tx abort
 ]
 
 { #category : #tests }
@@ -1135,6 +1202,36 @@ SoilIndexedDictionaryTest >> testLastWithTransactionRemoved [
 ]
 
 { #category : #tests }
+SoilIndexedDictionaryTest >> testManyCommitsThatAddAndRemoveKeys [
+	"adds, overwrites and removes keys, so pages are split, cleaned and used again"
+	| random expected tx found |
+	random := Random seed: 42.
+	expected := Dictionary new.
+	tx := soil newTransaction.
+	tx root: dict.
+	tx commit.
+	1 to: 60 do: [ :round | | start |
+		tx := soil newTransaction.
+		start := random nextInteger: 2000.
+		start to: start + 150 do: [ :key |
+			round \\ 3 = 0
+				ifTrue: [ (expected includesKey: key) ifTrue: [
+					tx root removeKey: key.
+					expected removeKey: key ] ]
+				ifFalse: [
+					tx root at: key put: round.
+					expected at: key put: round ] ].
+		tx commit.
+		round \\ 20 = 0 ifTrue: [ self reopen ] ].
+	tx := soil newTransaction.
+	found := OrderedCollection new.
+	tx root do: [ :each | found add: each yourself ].
+	self assert: found asArray equals: (expected keys asSortedCollection collect: [ :key | expected at: key ]) asArray.
+	expected keysAndValuesDo: [ :key :value | self assert: (tx root at: key) yourself equals: value ].
+	tx abort
+]
+
+{ #category : #tests }
 SoilIndexedDictionaryTest >> testMoveKey [
 	| tx tx2 |
 	tx := soil newTransaction.
@@ -1446,7 +1543,7 @@ SoilIndexedDictionaryTest >> testRecomputeSizeAfterTheCounterDrifted [
 	"#size answers a counter kept incrementally by #increaseSize and #decreaseSize, so it
 	can drift away from what the pages actually hold. #recomputeSize counts what is there
 	and stores that. It goes through #thePersistentInstance because a transaction's index
-	is a copy-on-write wrapper: its pages are copies and its #addDirtyPage: does nothing,
+	is a copy-on-write wrapper: its pages are copies that are dropped with the transaction,
 	so a repair applied there would never reach the disk."
 	| tx index |
 	tx := soil newTransaction.
@@ -1607,6 +1704,33 @@ SoilIndexedDictionaryTest >> testRecoverMulitpleDuplicateKeysAdd [
 	self assert: values class equals: OrderedCollection.
 	self assertCollection: (values collect: #yourself) hasSameElements: #('one' 'two' 'three' 'four').
 	self assert: values size equals: 4
+]
+
+{ #category : #tests }
+SoilIndexedDictionaryTest >> testRecoveryAppliesTheKeysOfTheJournal [
+	"after a crash the index file can be as old as the last checkpoint, or have the changes
+	of the journal already"
+	| tx path bytes checkpoint expected |
+	self fillDictWith: (1 to: 1000).
+	checkpoint := soil control lastCheckpoint.
+	tx := soil newTransaction.
+	path := soil objectRepository firstSegment indexManager pathFor: tx root index id.
+	bytes := path binaryReadStreamDo: [ :stream | stream upToEnd ].
+	300 to: 700 do: [ :n | tx root removeKey: n ].
+	tx commit.
+	tx := soil newTransaction.
+	1001 to: 1800 do: [ :n | tx root at: n put: n ].
+	tx commit.
+	expected := (1 to: 299) asArray , (701 to: 1800) asArray.
+	soil control checkpoint: checkpoint.
+	soil close.
+	path ensureDelete.
+	path binaryWriteStreamDo: [ :stream | stream nextPutAll: bytes ].
+	soil := (Soil path: self path) open.
+	self assertDictHasExactly: expected.
+	soil control checkpoint: checkpoint.
+	self reopen.
+	self assertDictHasExactly: expected
 ]
 
 { #category : #tests }

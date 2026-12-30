@@ -57,17 +57,31 @@ SoilTransactionJournal >> commitIn: soil recovery: aBoolean [
 	"entries that write the bytes of an object and follow each other are written together,
 	per segment in one go, and in the order they have here relative to the entries around
 	them. Written one by one, each moved the file position and flushed twice, and where
-	that is not cheap a commit of many records spent its time on it"
-	| objectEntries |
+	that is not cheap a commit of many records spent its time on it.
+
+	Entries that change a key are applied to a copy-on-write version of their index. Its
+	changed pages replace those of the index before the new database version is visible,
+	so a transaction of that version finds them. If an entry fails before that, the pages
+	of all indexes are as they were"
+	| objectEntries changedIndexes |
 	objectEntries := OrderedCollection new.
+	changedIndexes := IdentityDictionary new.
 	entries do: [ :each |
 		each writesObjectBytes
 			ifTrue: [ objectEntries add: each ]
 			ifFalse: [
 				self commitObjectEntries: objectEntries in: soil.
 				objectEntries := OrderedCollection new.
-				each commitIn: soil recovery: aBoolean ] ].
-	self commitObjectEntries: objectEntries in: soil
+				each updatesDatabaseVersion ifTrue: [ self publishIndexes: changedIndexes ].
+				each modifiesIndex
+					ifTrue: [ | persistentIndex |
+						persistentIndex := each indexIn: soil.
+						each
+							commitInIndex: (changedIndexes at: persistentIndex ifAbsentPut: [ persistentIndex asCopyOnWrite ])
+							recovery: aBoolean ]
+					ifFalse: [ each commitIn: soil recovery: aBoolean ] ] ].
+	self commitObjectEntries: objectEntries in: soil.
+	self publishIndexes: changedIndexes
 ]
 
 { #category : #committing }
@@ -200,6 +214,13 @@ SoilTransactionJournal >> printOn: aStream [
 	aStream 
 		<< ' ' << index printString 
 	
+]
+
+{ #category : #committing }
+SoilTransactionJournal >> publishIndexes: aDictionary [
+	"a published index is used up, an entry that follows gets a new copy"
+	aDictionary valuesDo: [ :each | each publishPages ].
+	aDictionary removeAll
 ]
 
 { #category : #'reading-writing' }

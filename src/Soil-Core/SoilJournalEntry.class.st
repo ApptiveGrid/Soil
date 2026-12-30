@@ -83,6 +83,12 @@ SoilJournalEntry >> readFrom: aStream [
 	version := aStream next  
 ]
 
+{ #category : #testing }
+SoilJournalEntry >> updatesDatabaseVersion [
+	"whether a transaction that starts after I am committed sees the changes of my journal"
+	^ false
+]
+
 { #category : #writing }
 SoilJournalEntry >> writeOn: aStream [ 
 	aStream 

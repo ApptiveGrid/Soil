@@ -75,6 +75,11 @@ SoilUpdateDatabaseVersion >> readFrom: aStream [
 	previousDatabaseVersion := aStream nextLengthEncodedInteger
 ]
 
+{ #category : #testing }
+SoilUpdateDatabaseVersion >> updatesDatabaseVersion [
+	^ true
+]
+
 { #category : #accessing }
 SoilUpdateDatabaseVersion >> value [ 
 	^ databaseVersion 

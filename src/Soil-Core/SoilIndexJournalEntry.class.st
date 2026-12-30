@@ -35,6 +35,11 @@ SoilIndexJournalEntry >> id: aString [
 	id := aString
 ]
 
+{ #category : #accessing }
+SoilIndexJournalEntry >> indexIn: soil [
+	^ (soil objectRepository segmentAt: self segment) indexAt: id
+]
+
 { #category : #'instance creation' }
 SoilIndexJournalEntry >> readFrom: aStream [ 
 	| idSize |
