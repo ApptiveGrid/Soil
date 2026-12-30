@@ -1,17 +1,16 @@
 "
-SoilObjectId is a unique ID for all subgraphs (roots) stored in the database.
+A SoilObjectId is the unique ID of a cluster (a subgraph, identified by its root object) stored in the database.
 
-Object IDs have two parts: segement and index. 
+Object IDs have two parts: segment and index. They are stored in 8 bytes: the segment is the 16 upper bits, the index the 48 lower bits. For now this is fixed.
 
-for now, we fix the segment id to be the 16 upper bits and the index be 48 lower bits, this will be configurable in the future
+Segment 0 is used for meta data (e.g. SoilBehaviorDescription), while domain objects are in Segment 1.
 
-Segment 0 is use for meta data (e.g SoilBehaviorDescription), while domain objects are in Segment 1.
+The index is assigned when the transaction commits. Until then it is 0 and the ID is not initialized (see #isInitialized). Such IDs are compared by identity, so two new objects never have equal IDs. As #hash changes when the index is set, do not keep a hashed collection of IDs across that point without a rehash.
 
 There are two special IDs: removed and root
 
-- removedID is 0:0, they are created as instances of SoilRemovedObjectId with the id of the removed value as additional state, but if loaded from disk as normal SoilObjectID instances 0:0.
-- the object ID of the root object is 1:1, creating of this ID always returns the same instance
-
+- The removed ID is 0:0. It marks removed entries in an index. It is created as an instance of SoilRemovedObjectId, with the ID of the removed value as additional state, but when loaded from disk it is a normal SoilObjectId 0:0
+- The ID of the root object is 1:1. #root and #segment:index: always return the same instance for it
 "
 Class {
 	#name : #SoilObjectId,

@@ -1,13 +1,28 @@
 "
-A SoilBehaviorDescription is a flat, versioned view of classes
+A SoilBehaviorDescription is a flat, versioned view of a class. It describes the shape that the instances had when they were serialized.
 
-- Flat, this means that it models the class with all instance variables of the superclasses (what #allInstVarNames returns)
-- Names, not offsets. Soil reads and writes by name, it does not care about the offset of the instance Variable
+- Flat: it models the class with all instance variables, including those of the superclasses (what #allInstVarNames returns), but without the transient ones (see #soilTransientInstVars)
+- Names, not offsets: objects are serialized in the order of instVarNames, and when the class has changed since, the values are matched by name
 
-Together, this allows us to read data from disk even though the code was changed (e.g. instance variable order, variables moved in the hierachy)
+Together, this allows us to read data from disk even though the code was changed (e.g. the order of the instance variables, or variables moved in the hierarchy). The value of a variable that was removed is read and ignored, a variable that was added is nil. The layout is recorded, too: #compatibilityCheck: raises an error if instances can not be read with the layout that the class has now.
 
-Instances are created per transaction, the DB reads the stored version, the standalone materializer reads the name of the class and creates behaviordescriptions for the current classes in the image.
+Descriptions are stored in the database as objects of their own, in the meta segment. When the shape of a class has changed, the next write of an instance stores a new version of the description. The older versions are kept, as records refer to the version they were written with. The description of SoilBehaviorDescription itself is predefined to break the recursion (see #meta).
 
+Who creates the instances:
+
+- Reading from the database: the stored versions are loaded once and cached in the SoilBehaviorRegistry, shared by all transactions
+- Writing to the database: each transaction uses its own description of the current class (see SoilTransaction>>#behaviorDescriptionFor:)
+- The standalone serializer stores just the names of the classes. The materializer creates descriptions for the classes as they are now in the image, without a version. Thus it can not read data if the shape of a class was changed
+
+Instance variables:
+
+- behaviorIdentifier: the name of the class
+- instVarNames: the names of the persistent instance variables, in the order they are serialized
+- classLayout: the name of the class of the layout, e.g. #FixedLayout
+- version: starts with 1, nil if standalone
+- objectId: the id of the description (transient)
+- objectClass: cache for the class in the image (transient)
+- current: cache for #isCurrent, does the description match the class in the image? nil if not yet checked (transient)
 "
 Class {
 	#name : #SoilBehaviorDescription,
