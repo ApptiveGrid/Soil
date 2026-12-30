@@ -69,8 +69,8 @@ SoilMacOSFileLock class >> fieldsDesc [
 	__off64_t l_start;
 	__off64_t l_len;
 	__pid_t l_pid;	
-	int l_type;
-	int l_whence;
+	short l_type;
+	short l_whence;
 	)
 ]
 
@@ -235,25 +235,25 @@ SoilMacOSFileLock >> l_start: anObject [
 { #category : #'accessing - structure variables' }
 SoilMacOSFileLock >> l_type [
 	"This method was automatically generated"
-	^handle signedLongAt: OFFSET_L_TYPE
+	^handle signedShortAt: OFFSET_L_TYPE
 ]
 
 { #category : #'accessing - structure variables' }
 SoilMacOSFileLock >> l_type: anObject [
 	"This method was automatically generated"
-	handle signedLongAt: OFFSET_L_TYPE put: anObject
+	handle signedShortAt: OFFSET_L_TYPE put: anObject
 ]
 
 { #category : #'accessing - structure variables' }
 SoilMacOSFileLock >> l_whence [
 	"This method was automatically generated"
-	^handle signedLongAt: OFFSET_L_WHENCE
+	^handle signedShortAt: OFFSET_L_WHENCE
 ]
 
 { #category : #'accessing - structure variables' }
 SoilMacOSFileLock >> l_whence: anObject [
 	"This method was automatically generated"
-	handle signedLongAt: OFFSET_L_WHENCE put: anObject
+	handle signedShortAt: OFFSET_L_WHENCE put: anObject
 ]
 
 { #category : #printing }
