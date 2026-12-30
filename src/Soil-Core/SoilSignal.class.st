@@ -1,3 +1,23 @@
+"
+I am the Beacon signal Soil uses to report what it is doing, for example opening, closing, backup or recovery. I wrap the reported object, usually a String, as my target.
+
+Code in Soil should not create me directly but send #emit: to the database (see Soil>>#emit:). It adds the name of the database, and embedders can override it to collect the reports elsewhere.
+
+To see the signals, start a logger for me:
+
+```
+TranscriptLogger new
+	runFor: SoilSignal
+	during: [ (SoilSignal on: 'something happened') databaseName: 'example'; emit ]
+```
+
+Any object can be wrapped with #asSoilSignal, or wrapped and emitted with #soilEmit. These do not set a database name.
+
+Instance Variables
+	databaseName:	name of the database that reports, nil if not known
+	id:		number of the signal, counted from 1 since image startup. Printed modulo 1000
+	message:	optional text printed before the target. Prefer #on: over #emit:, which only sets the message and leaves the target nil
+"
 Class {
 	#name : #SoilSignal,
 	#superclass : #WrapperSignal,
