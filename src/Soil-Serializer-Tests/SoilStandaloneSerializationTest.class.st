@@ -101,6 +101,19 @@ SoilStandaloneSerializationTest >> testMaterializationLargeFractionStoredAsObjec
 ]
 
 { #category : #tests }
+SoilStandaloneSerializationTest >> testMaterializationOfManyClasses [
+	"more classes than the materializer has room for at first"
+	| classes objects materialized |
+	classes := (Error allSubclasses select: [ :each |
+		            each classLayout class == FixedLayout and: [ each hasSoilTransientInstVars not ] ]) first: 30.
+	objects := classes , classes collect: [ :each | each basicNew ].
+	materialized := objects asArray soilSerialize soilMaterialize.
+	self
+		assert: (materialized collect: [ :each | each class ])
+		equals: (classes , classes) asArray
+]
+
+{ #category : #tests }
 SoilStandaloneSerializationTest >> testMaterializationUnknownTypeCode [
 
 	| bytes |
@@ -112,6 +125,18 @@ SoilStandaloneSerializationTest >> testMaterializationUnknownTypeCode [
 		should: [ bytes soilMaterialize ]
 		raise: Error
 		withExceptionDo: [ :error | self assert: error messageText equals: 'cannot find type code for 200' ]
+]
+
+{ #category : #tests }
+SoilStandaloneSerializationTest >> testMaterializerWithAnotherRegistry [
+	"what the materializer found out about the classes of one registry must not be used for
+	the next one, where the same index is another class"
+	| materializer |
+	materializer := SoilMaterializer new.
+	{ 1 @ 2. (1 to: 3). 3 @ 4 } do: [ :object | | stream |
+		stream := object soilSerialize readStream.
+		materializer externalObjectRegistry: (SoilStandaloneObjectRegistry readFrom: stream).
+		self assert: (materializer materializeFromBytes: stream upToEnd) equals: object ]
 ]
 
 { #category : #'test-blocks' }

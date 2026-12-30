@@ -440,6 +440,28 @@ SoilMigrationTest >> testMaterializingObjectWithReOrderedIvars [
 ]
 
 { #category : #tests }
+SoilMigrationTest >> testMaterializingSeveralObjectsWithChangedShape [
+	"every instance is migrated, not only the first one of a cluster"
+	| tx tx2 materializedRoot |
+	tx := soil newTransaction.
+	tx root: ((1 to: 3) collect: [ :i |
+		migrationClass new
+			instVarNamed: #one put: i;
+			instVarNamed: #two put: i * 10;
+			yourself ]) asArray.
+	tx commit.
+	migrationClass
+		removeSlot: (migrationClass slotNamed: #one);
+		addSlot: #three asSlot.
+
+	tx2 := soil newTransaction.
+	materializedRoot := tx2 root.
+	materializedRoot withIndexDo: [ :each :i |
+		self assert: (each instVarNamed: #two) equals: i * 10.
+		self assert: (each instVarNamed: #three) equals: nil ]
+]
+
+{ #category : #tests }
 SoilMigrationTest >> testMaterializingVersionUpdateBug [
 	| tx tx2 object dict object2 tx3 |
 	
