@@ -1,7 +1,7 @@
 "
 File locking for macOS, using fcntl(). An instance is the C struct flock that describes the range to lock, the class side has the API to lock and unlock.
 
-It works like SoilUnixFileLock, see there for the API and for how fcntl locks behave. It is a class of its own because on macOS the constants (F_SETLK, F_WRLCK...) have other values and the fields of the struct are in another order. The test without locking is named #canLock:from:to:exclusive: here, but its to: argument is a length, too.
+It works like SoilUnixFileLock, see there for the API and for how fcntl locks behave. It is a class of its own because on macOS the constants (F_SETLK, F_WRLCK...) have other values and the fields of the struct are in another order.
 "
 Class {
 	#name : #SoilMacOSFileLock,
@@ -31,7 +31,7 @@ Class {
 }
 
 { #category : #testing }
-SoilMacOSFileLock class >> canLock: fileHandle from: start to: length exclusive: exclusive [
+SoilMacOSFileLock class >> canLock: fileHandle from: start length: length exclusive: exclusive [
 	| lock result |
 	
 	lock := self newLockExclusive: exclusive start: start length: length.
@@ -132,19 +132,6 @@ SoilMacOSFileLock class >> lock: fileHandle from: start length: length [
 
 { #category : #'accessing locking' }
 SoilMacOSFileLock class >> lock: fileHandle from: start length: length exclusive: exclusive [
-	| lock result |
-	
-	lock := self newLockExclusive: exclusive start: start length: length.
-	result := self 
-		fcntl: (self fileno: fileHandle) 
-		command: F_SETLK 
-		struct: lock.
-		
-	^ result ~= -1
-]
-
-{ #category : #'accessing locking' }
-SoilMacOSFileLock class >> lock: fileHandle from: start to: length exclusive: exclusive [
 	| lock result |
 	
 	lock := self newLockExclusive: exclusive start: start length: length.

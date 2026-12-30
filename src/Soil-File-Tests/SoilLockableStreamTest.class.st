@@ -50,6 +50,18 @@ SoilLockableStreamTest >> testALockTheFileRefusesIsNotKeptInMemory [
 ]
 
 { #category : #tests }
+SoilLockableStreamTest >> testCanLockOnAllPlatforms [
+	"every flockClass has to understand the same message, on macOS it had another name, see issue #1486"
+	stream := SoilLockableStream path: self path.
+	stream nextPutAll: 'hello world'; flush.
+	self assert: (OSPlatform current flockClass
+		canLock: stream fileStream fileHandle
+		from: 0
+		length: 5
+		exclusive: true)
+]
+
+{ #category : #tests }
 SoilLockableStreamTest >> testCloseAfterTheFileWasClosedReleasesTheLocks [
 	"the file stream finalizes itself, and in the same garbage collection it can come
 	before the lockable stream: then the locks are released on a closed file. The
