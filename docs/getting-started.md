@@ -10,7 +10,7 @@ Metacello new
 	baseline: 'Soil';
 	load.
 ```
-Note: For now, Windows is not supported. Contact us if you want to help!
+Note: Soil runs on Linux, macOS and, since version 6, on Windows. Windows support is still new and not yet official, as some tests fail there. Contact us if you want to help!
 
 ## Storing and retrieving of an object
 
