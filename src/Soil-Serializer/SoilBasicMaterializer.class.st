@@ -1,15 +1,30 @@
 "
 I materialize the objects that SoilBasicSerializer writes: a tree of simple values.
 
-#nextSoilObject reads one type code byte, looks up the class for it in TypeCodeMapping and asks that class to read the rest (#soilMaterialize:). The object then gets #soilMaterialized:, and I answer its #soilMaterializationReplacement.
+#nextSoilObject reads one type code byte, looks up the class for it in my typeCodeMapping and asks that class to read the rest (#soilMaterialize:). The object then gets #soilMaterialized:, and I answer its #soilMaterializationReplacement.
 
 As the data has no shared objects and no cycles, I do not record the objects I read, and there are no references to resolve. This makes me much faster than SoilMaterializer, which extends me for full clusters.
 
 	SoilBasicMaterializer materializeFromBytes: (SoilBasicSerializer serializeToBytes: 42).
+
+Every materializer class has its own table of type codes. A client that needs its own type codes names them in a SharedPool of its own, and uses that pool in its subclasses of the serializer and the materializer. The names of SoilTypeCodes are inherited, so both are used the same way. The materializer adds the codes to the table by extending #newTypeCodeMapping on the class side:
+
+	newTypeCodeMapping
+		^ super newTypeCodeMapping
+			at: TypeCodeMyClass put: MyClass;
+			yourself
+
+The code then only has a meaning for that class and its subclasses, so two clients can use the same number for different things in one image. The data does not say which materializer has to read it.
 "
 Class {
 	#name : #SoilBasicMaterializer,
 	#superclass : #SoilObjectCodec,
+	#instVars : [
+		'typeCodeMapping'
+	],
+	#classInstVars : [
+		'typeCodeMapping'
+	],
 	#category : #'Soil-Serializer-Serializer/Materializer'
 }
 
@@ -19,12 +34,43 @@ SoilBasicMaterializer class >> materializeFromBytes: aByteArray [
 		materialize
 ]
 
+{ #category : #'type codes' }
+SoilBasicMaterializer class >> newTypeCodeMapping [
+	"answer a new table of what reads each type code: a class, an object or a block.
+	Subclasses can add their own codes to the table that super answers"
+	^ TypeCodeMapping copy
+]
+
+{ #category : #'type codes' }
+SoilBasicMaterializer class >> resetTypeCodeMapping [
+	"the tables are built from the one in SoilTypeCodes, build them again when it changed"
+	self withAllSubclassesDo: [ :each | each typeCodeMapping: nil ]
+]
+
+{ #category : #'type codes' }
+SoilBasicMaterializer class >> typeCodeMapping [
+	"every class has its own table, as this is a class side instance variable"
+	^ typeCodeMapping ifNil: [ typeCodeMapping := self newTypeCodeMapping ]
+]
+
+{ #category : #'type codes' }
+SoilBasicMaterializer class >> typeCodeMapping: anArray [
+	typeCodeMapping := anArray
+]
+
 { #category : #'reading - basic' }
 SoilBasicMaterializer >> basicNextString [
 	| string length |
 	string := String new: (length := self nextLengthEncodedInteger).
 	stream readInto: string startingAt: 1 count: length.
 	^ string
+]
+
+{ #category : #initialization }
+SoilBasicMaterializer >> initialize [
+	super initialize.
+	"kept in the instance, as it is read for every object"
+	typeCodeMapping := self class typeCodeMapping
 ]
 
 { #category : #public }
@@ -135,10 +181,10 @@ SoilBasicMaterializer >> nextSoilObject [
 	| byte handler object |
 
 	byte := self nextByte.
-	"TypeCodeMapping covers the type codes 1 to 255, and slots without a type are nil.
+	"typeCodeMapping covers the type codes 1 to 255, and slots without a type are nil.
 	A plain #at: with a nil check is cheaper than #at:ifAbsent:, and it also catches the
 	empty slots, which #at:ifAbsent: would answer as nil"
-	handler := byte > 0 ifTrue: [ TypeCodeMapping at: byte ].
+	handler := byte > 0 ifTrue: [ typeCodeMapping at: byte ].
 	handler ifNil: [ Error signal: 'cannot find type code for ', byte asString ].
 	object := handler soilMaterialize: self.
 	self materializedObject: object.
