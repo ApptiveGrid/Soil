@@ -16,6 +16,14 @@ SoilMigrationTest >> createMigrationClassByteLayout [
 ]
 
 { #category : #helpers }
+SoilMigrationTest >> createMigrationClassEphemeronLayout [
+	^ (SoilBaseTestObject << #SOMigrationObject
+		layout: EphemeronLayout;
+		slots: { #one . #two }; 
+		package: self class package name) install
+]
+
+{ #category : #helpers }
 SoilMigrationTest >> createMigrationClassFixedLayout [
 	^ (SoilBaseTestObject << #SOMigrationObject
 		layout: FixedLayout;
@@ -35,6 +43,14 @@ SoilMigrationTest >> createMigrationClassFixedLayout2 [
 SoilMigrationTest >> createMigrationClassVariableLayout [
 	^ (SoilBaseTestObject << #SOMigrationObject
 		layout: VariableLayout;
+		slots: { #one . #two }; 
+		package: self class package name) install
+]
+
+{ #category : #helpers }
+SoilMigrationTest >> createMigrationClassWeakLayout [
+	^ (SoilBaseTestObject << #SOMigrationObject
+		layout: WeakLayout;
 		slots: { #one . #two }; 
 		package: self class package name) install
 ]
@@ -100,6 +116,46 @@ SoilMigrationTest >> testMaterializingObjectByteLayputFromFixedLayout [
 
 	self should: [materializedRoot := tx2 root] raise: SoilLayoutMigrationError
 
+]
+
+{ #category : #'tests - change classlayout' }
+SoilMigrationTest >> testMaterializingObjectEphemeronLayoutFromFixedLayout [
+	| tx object |
+	object := self createMigrationClassFixedLayout new.
+	tx := soil newTransaction.
+	tx root: object.
+	tx commit.
+
+	self replaceMigrationClassWith: [ self createMigrationClassEphemeronLayout ].
+	tx := soil newTransaction.
+	self should: [ tx root ] raise: SoilLayoutMigrationError
+]
+
+{ #category : #'tests - change classlayout' }
+SoilMigrationTest >> testMaterializingObjectFixedLayoutFromVariableLayoutWithElements [
+	"a fixed object has no place for the elements, but they have to be read: other objects
+	follow, and can refer to the elements"
+	| tx materializedRoot object element |
+	element := 'element'.
+	object := self createMigrationClassVariableLayout new: 2.
+	object
+		instVarNamed: #one put: 1;
+		instVarNamed: #two put: 2;
+		basicAt: 1 put: element;
+		basicAt: 2 put: 42.
+	tx := soil newTransaction.
+	tx root: { object. 'after'. element }.
+	tx commit.
+
+	self replaceMigrationClassWith: [ self createMigrationClassFixedLayout ].
+	tx := soil newTransaction.
+
+	materializedRoot := tx root.
+	self deny: materializedRoot first class isVariable.
+	self assert: (materializedRoot first instVarNamed: #one) equals: 1.
+	self assert: (materializedRoot first instVarNamed: #two) equals: 2.
+	self assert: materializedRoot second equals: 'after'.
+	self assert: materializedRoot third equals: 'element'
 ]
 
 { #category : #'tests - change classlayout' }
@@ -232,6 +288,29 @@ SoilMigrationTest >> testMaterializingObjectVariableLayputWithChangedShape [
 	materializedRoot := tx2 root.
 	self assert: (materializedRoot instVarNamed: #one) equals: 1.
 	self assert: (materializedRoot instVarNamed: #three) equals: nil.	
+]
+
+{ #category : #'tests - change classlayout' }
+SoilMigrationTest >> testMaterializingObjectWeakLayoutFromFixedLayout [
+	| tx materializedRoot object |
+	object := self createMigrationClassFixedLayout new.
+	object
+		instVarNamed: #one put: 1;
+		instVarNamed: #two put: 2.
+	tx := soil newTransaction.
+	tx root: { object. 'after' }.
+	tx commit.
+
+	"now we change the class to be a weak class with the same ivars"
+	self replaceMigrationClassWith: [ self createMigrationClassWeakLayout ].
+	tx := soil newTransaction.
+
+	materializedRoot := tx root.
+	self assert: materializedRoot first class classLayout class equals: WeakLayout.
+	self assert: materializedRoot first basicSize equals: 0.
+	self assert: (materializedRoot first instVarNamed: #one) equals: 1.
+	self assert: (materializedRoot first instVarNamed: #two) equals: 2.
+	self assert: materializedRoot second equals: 'after'
 ]
 
 { #category : #tests }

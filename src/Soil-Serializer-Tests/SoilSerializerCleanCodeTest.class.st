@@ -164,7 +164,7 @@ SoilSerializerCleanCodeTest >> testNoDuplicatedMethodInHierarchy [
 	validExceptions := { }.
 	"No other exceptions beside the ones mentioned here should be allowed"
 	 SystemVersion current major > 11 ifTrue: [  
-		validExceptions := {WeakLayout>>#soilBasicSerialize:with:}]. 
+		validExceptions := {WeakLayout>>#soilBasicSerialize:with:. WeakLayout>>#soilBasicMaterialize:with:}]. 
 
 	methods := methods asOrderedCollection
 								removeAll: validExceptions;

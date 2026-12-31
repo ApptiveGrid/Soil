@@ -3,8 +3,14 @@ Extension { #name : #WeakLayout }
 { #category : #'*Soil-Serializer' }
 WeakLayout >> soilBasicMaterialize: aBehaviorDescription with: materializer [
 	| object basicSize |
+	"this method is the same as in VariableLayout, because in Pharo 11 WeakLayout
+	is not a subclass of VariableLayout"
 
-	object := aBehaviorDescription basicNew: (basicSize := materializer nextLengthEncodedInteger).
+	"if we read an object that was stored with a fixed layout, there is no size written"
+	basicSize := aBehaviorDescription isFixedLayout
+		ifTrue: [ 0 ]
+		ifFalse: [ materializer nextLengthEncodedInteger ].
+	object := aBehaviorDescription basicNew: basicSize.
 	materializer registerObject: object.
 
 	self updateIvars: aBehaviorDescription with: materializer for: object.
