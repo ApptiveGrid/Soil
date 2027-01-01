@@ -50,6 +50,43 @@ SoilTest >> tearDown [
 ]
 
 { #category : #tests }
+SoilTest >> testClusterWithManyReferences [
+	| tx children |
+	tx := soil newTransaction.
+	children := (1 to: 1000) collect: [ :each | Array with: each ].
+	children do: [ :each | tx makeRoot: each ].
+	"each child twice: a cluster has only one reference to it"
+	tx root: children , children reversed.
+	tx commit.
+	tx := soil newTransaction.
+	self assert: (tx recordWithId: SoilObjectId root) references size equals: 1000.
+	self assert: (tx root collect: [ :each | each first ]) equals: (1 to: 1000) asArray , (1000 to: 1 by: -1) asArray.
+	tx abort
+]
+
+{ #category : #tests }
+SoilTest >> testClusterWithManyReferencesToProxyAndObject [
+	"the same target as a proxy and as the object itself is one reference"
+	| tx children ids objects holder holderId |
+	tx := soil newTransaction.
+	children := (1 to: 100) collect: [ :each | Array with: each ].
+	children do: [ :each | tx makeRoot: each ].
+	tx root: children asArray.
+	ids := children collect: [ :each | tx objectIdOf: each ].
+	tx commit.
+	tx := soil newTransaction.
+	objects := ids collect: [ :each | tx objectWithId: each ].
+	holder := (ids collect: [ :each | tx proxyForObjectId: each ]) asArray , objects asArray.
+	tx makeRoot: holder.
+	holderId := tx objectIdOf: holder.
+	tx commit.
+	tx := soil newTransaction.
+	self assert: (tx recordWithId: holderId) references size equals: 100.
+	self assert: ((tx objectWithId: holderId) collect: [ :each | each first ]) equals: (1 to: 100) asArray , (1 to: 100) asArray.
+	tx abort
+]
+
+{ #category : #tests }
 SoilTest >> testCachedSegment [
 	| txn |
 	soil setup cacheObjectRecords: 100.
